@@ -17,21 +17,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          python-version: "3.12"
-      - name: Byte-compile all modules
-        run: python -m compileall -q src tests
+          node-version: "22"
+      - name: Show runtime versions
+        run: |
+          node --version
+          npm --version
+      - name: Install dependencies (none expected)
+        run: npm install --ignore-scripts --no-audit --no-fund
       - name: Run tests
-        run: python -m unittest discover -s tests -v
+        run: npm test
       - name: Verify no secrets or generated state are tracked
         run: |
-          python - <<'PY'
-          import subprocess, sys
-          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
-          bad = [p for p in tracked if p.endswith((".pem", ".key", ".sqlite3", ".db")) or "/__pycache__/" in p]
-          if bad:
-              print("tracked secret/state files:", bad)
-              sys.exit(1)
-          print(f"tracked files ok ({len(tracked)})")
-          PY
+          node <<'NODE'
+          const { execFileSync } = require("node:child_process");
+          const tracked = execFileSync("git", ["ls-files"], { encoding: "utf8" })
+            .split(/\r?\n/)
+            .filter(Boolean);
+          const bad = tracked.filter((p) =>
+            /\.(pem|key|sqlite3|db)$/.test(p) || p.includes("node_modules/")
+          );
+          if (bad.length) {
+            console.error("tracked secret/state files:", bad);
+            process.exit(1);
+          }
+          console.log(`tracked files ok (${tracked.length})`);
+          NODE
