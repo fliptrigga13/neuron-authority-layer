@@ -1,0 +1,78 @@
+# Neuron Authority Layer — yard prototype
+
+A synthetic yard implementation of a custom signed-policy authority
+checker for AI agents, built as a proposed authority layer for
+[Neuron Network](https://neuronnetwork.dev/) style agent runtimes:
+the model proposes an action, a signed policy bounds what may run,
+and a deterministic checker verifies proof before execution.
+
+**Status, plain:** yard prototype only. No Neuron integration, no live
+chain, no money movement, no formal proof, no production or
+person-protection claim. It compiles to no Cedar, UCAN, Biscuit, or
+Solana target. "Proof-Carrying Authority Compiler" is a research name
+for the direction, not a shipped compiler.
+
+## What it does
+
+- Human signs intent and limits once in a signed policy: approvers,
+  agent session keys, evidence issuers, rules, forbids, tool registry.
+  Effect classification comes from the registry, never the caller label.
+- Delegated capability only narrows: actions, amount, recipients,
+  expiry, tier ceiling. Widening is refused.
+- Risk tiers route actions: read, bounded auto-allow inside caps,
+  named-human bound approval, irreversible/person-affecting routing
+  with fresh single-use named approval plus signed evidence, and
+  halt on unknown.
+- Approval tokens bind the exact payload plus a human-readable
+  rendering (recipient, amount, mint, effects, args, expiry), so what
+  the approver signs is what executes. Single named approver only;
+  quorum is future work.
+- Every verdict emits a hash-only signed receipt in a hash chain.
+  Offline log and bundle verifiers check signatures, chain pins,
+  state continuity, and, with disclosed payloads, caps, bindings,
+  and tier derivation.
+- Successor policies must prove state inheritance or an issuer-signed
+  reset at construction. Silent fresh state is a construction failure.
+- Hostile input discipline: malformed proposals, tokens, clocks,
+  stores, and plugin callbacks halt or return not-ok, never throw
+  through the gate.
+
+## Run it
+
+Node 22+, zero dependencies, TypeScript via native type stripping.
+
+```sh
+npm test          # 91 builder tests
+node src/cli.ts   # synthetic end-to-end demo
+```
+
+## Proof state
+
+91 builder tests pass, including regressions for three swarm rounds of
+adversarial breaks and reverse-audit fixes. Three identical runs.
+That is determinism evidence on synthetic cases, not battle proof,
+not independent verification of this final build, and not a security
+guarantee. See `REVERSE-AUDIT.md` for the audit summary and
+`README-yard.md` for the full architecture, assumptions inventory,
+and claim fences.
+
+## Assumptions, not proven
+
+Complete mediation (every tool path goes through the gate), host
+trust, registry honesty, key custody, pin distribution, approver
+comprehension, clock, and store durability are assumed, not proven.
+Tier 1 bounded auto-allow can move money inside caps without a human;
+caps are the only fence there. Hash-only receipts cannot recheck caps
+or bindings without disclosed payloads, and hashes of low-entropy
+values are dictionary-checkable.
+
+## Where this goes
+
+Next real step is a live integration pilot with a runtime partner:
+plugin hook semantics, receipt posting path, allowance read access,
+approver channel, testnet endpoint, and written terms. Until then
+this stays a yard prototype with honest limits.
+
+## License
+
+MIT. Copyright (c) 2026 Lauren Flipo.

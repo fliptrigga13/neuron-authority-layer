@@ -1,0 +1,14 @@
+{
+  "description": "Synthetic yard custom signed-policy authority checker with attenuated capabilities and salted-commitment hash-only signed receipts. Research name 'Proof-Carrying Authority Compiler' compiles to no Cedar/UCAN/Solana target; no Neuron integration, no live chain, no money, no production or person-protection claim.",
+  "engines": {
+    "node": ">=22"
+  },
+  "name": "neuron-authority-checker-yard",
+  "license": "MIT",
+  "scripts": {
+    "demo": "node src/cli.ts",
+    "test": "node --test test/gate.test.ts test/policy-capability.test.ts test/receipts-verify.test.ts test/round2-regressions.test.ts test/round3-regressions.test.ts test/final-regressions.test.ts test/pass2-regressions.test.ts"
+  },
+  "type": "module",
+  "version": "0.6.0-final-yard"
+}
