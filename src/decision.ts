@@ -33,7 +33,7 @@ export function deriveTier(t: TierInputs): RiskTier {
     // undefined here means no ceiling was presented (RA pass2
     // differential divergence, now specified and regression-tested).
     if (t.capabilityPresent && t.covers &&
-        t.capabilityTierCeiling !== undefined && t.capabilityTierCeiling >= 0) return 0;
+        [0,1,2].includes(t.capabilityTierCeiling as number)) return 0;
     if (!t.capabilityPresent && t.policy.doc.allowReadWithoutCapability) return 0;
     return 2; // read requires capability coverage (or signed exception)
   }
@@ -41,7 +41,8 @@ export function deriveTier(t: TierInputs): RiskTier {
     rule?.askFirstAbove === undefined || t.amount <= parseAmount(rule.askFirstAbove)!;
   // K3: capability tierCeiling term lives here, once. Ceiling 0 routes Tier 2.
   if (askOk && t.capabilityPresent && t.covers &&
-      (t.capabilityTierCeiling ?? -1) >= 1 && (rule?.autoTierCeiling ?? 0) >= 1) return 1;
+      [1,2].includes(t.capabilityTierCeiling as number) &&
+      [1,2].includes(rule?.autoTierCeiling as number)) return 1;
   return 2;
 }
 
@@ -99,6 +100,9 @@ export function burnPlanForAllow(input: {
 export function windowSum(events: SpendEvent[], action: string | null,
   seconds: number, effectiveNow: number): bigint {
   let sum = 0n;
+  // Malformed window inputs count everything (fail closed), never 0.
+  if (!Number.isSafeInteger(seconds) || seconds < 0 ||
+      !Number.isSafeInteger(effectiveNow) || effectiveNow < 0) seconds = Number.MAX_SAFE_INTEGER, effectiveNow = 0;
   if (!Array.isArray(events)) return sum;
   for (const e of events) {
     if (!e || typeof e !== "object") continue;
@@ -110,6 +114,8 @@ export function windowSum(events: SpendEvent[], action: string | null,
 }
 export function windowCount(events: SpendEvent[], action: string,
   seconds: number, effectiveNow: number): number {
+  if (!Number.isSafeInteger(seconds) || seconds < 0 ||
+      !Number.isSafeInteger(effectiveNow) || effectiveNow < 0) seconds = Number.MAX_SAFE_INTEGER, effectiveNow = 0;
   if (!Array.isArray(events)) return 0;
   return events.filter((e) => e && typeof e === "object" && e.action === action &&
     typeof e.at === "number" && e.at > effectiveNow - seconds * 1000).length;

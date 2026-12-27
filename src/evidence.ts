@@ -53,6 +53,8 @@ export function checkEvidence(ev: EvidenceCommitment, policy: CompiledPolicy,
 function checkEvidenceInner(ev: EvidenceCommitment, policy: CompiledPolicy,
   tier: 0 | 1 | 2 | 3, now: number,
   opts: { runtimeRevokedApprovers?: readonly string[] }): EvidenceVerdict {
+  if (!Number.isSafeInteger(now) || now < 0 || ![0,1,2,3].includes(tier))
+    return { status: "malformed", reason: "evidence verification time/tier malformed" };
   const strict = strictKeys(ev, EVIDENCE_KEYS, "evidence commitment");
   if (strict) return { status: "malformed", reason: strict };
   if (!["model","tool","payment","memory","data"].includes(ev.kind))

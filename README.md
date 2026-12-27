@@ -126,6 +126,12 @@ receipts); canonical stateHash and state-file node budgets cap tracked
 state well under 1M entries; per-receipt stateHash recompute is
 lifetime-quadratic. 1M is a refusal bound, not a supported segment
 size; segment rotation/incremental accumulator is future work.
+v0.7.7: Gemini verified v0.7.6 zero proven breaks; two observed minors
+fixed — duplicate untracked pruned-spend commitments log one problem
+per occurrence, and buildBatch refuses non-safe-integer receipt
+timestamps before hashing (NaN startedAt no longer leaves firstAt at
+Infinity). Reverse audit (3 passes) on adjacent duplicate-logging and
+numeric-input paths; findings in `REVERSE-AUDIT.md`.
 Trust boundaries: `THREAT_MODEL.md`.
 That is determinism evidence on synthetic cases, not battle proof,
 not independent verification of this final build, and not a security

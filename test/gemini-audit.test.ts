@@ -273,3 +273,53 @@ test("maxLen budgets: every plainArrayValues caller refuses oversized sparse arr
   assert.throws(() => buildBatch(huge as never), /array too long/);
   assert.throws(() => chainHashOf(new Array(1_000_001) as never), /array too long/);
 });
+
+test("v0.7.7 minors: duplicate untracked prune logged per occurrence; buildBatch NaN timestamps refused", async () => {
+  const { verifyApprovalLog } = await import("../src/verify.ts");
+  const { buildBatch, makeHeadPin } = await import("../src/neuron.ts");
+  const f = fixture();
+  f.gate.evaluate(f.pay("200000"), { capabilityChain: f.chain });
+  const untracked = "a".repeat(64);
+  const log = [{ ...f.gate.receipts[0],
+    prunedSpendCommitments: [untracked, untracked] }];
+  const res = verifyApprovalLog(log as never, f.policy,
+    { pin: makeHeadPin(f.gate.receipts),
+      pinnedCheckerPublicKeyHex: f.checker.publicKeyHex,
+      pinnedPolicyHash: f.policy.policyHash });
+  assert.equal(res.ok, false);
+  assert.equal(res.problems.filter((p) =>
+    p.includes("pruned spend commitment was not tracked")).length, 2);
+  assert.throws(() => buildBatch([{ ...f.gate.receipts[0], startedAt: NaN }] as never),
+    /timestamps must be|bad number/);
+  assert.throws(() => buildBatch([{ ...f.gate.receipts[0], completedAt: Infinity }] as never),
+    /timestamps must be|bad number/);
+});
+
+test("v0.7.7 RA: NaN verifier opts and numeric helpers fail closed", async () => {
+  const { verifyAnchorPin, verifyAutonomousReceipts, debitMilliFor } =
+    await import("../src/autonomous.ts");
+  const { nextChain, proveReceipt, checkReceiptProof, buildBatch, makeHeadPin,
+    verifyMerkleProof } = await import("../src/neuron.ts");
+  const f = fixture();
+  f.gate.evaluate(f.pay("200000"), { capabilityChain: f.chain });
+  const r = f.gate.receipts[0];
+  assert.equal(verifyAutonomousReceipts([], { checkerPublicKeyHex: "0".repeat(64),
+    now: NaN, expectedLedgerCounter: NaN,
+    budget: { capacityMilli: NaN, refillMilliPerSecond: 0, initialAvailableMilli: 0 } }).ok, false);
+  assert.equal(verifyAnchorPin(null as never, [], { checkerPublicKeyHex: "0".repeat(64),
+    now: NaN, maxAgeMs: NaN, maxLagReceipts: NaN }).ok, false);
+  assert.equal(debitMilliFor({ baseDebitMilli: { tier0: NaN, tier1: -5, tier2: 0 },
+    amountUnitBaseUnits: "1", noveltyDebitMilli: 0 } as never, 1, undefined, false),
+    Number.MAX_SAFE_INTEGER);
+  const batch = buildBatch(f.gate.receipts);
+  assert.throws(() => nextChain(Buffer.alloc(1), 0, batch), /32-byte/);
+  assert.throws(() => nextChain(Buffer.alloc(32), 0, { ...batch, leafCount: NaN }), /malformed/);
+  assert.throws(() => proveReceipt(batch, NaN, 0), /batchIndex/);
+  assert.equal(checkReceiptProof({ ...proveReceipt(batch, 0, 0), batchIndex: NaN }), false);
+  assert.throws(() => buildBatch([{ ...r, startedAt: 2000, completedAt: 1000 }] as never),
+    /completedAt >= startedAt/);
+  assert.throws(() => buildBatch([null] as never));
+  class Evil extends Array {}
+  assert.throws(() => makeHeadPin(new Evil() as never), /non-plain array/);
+  assert.equal(verifyMerkleProof(Buffer.alloc(32), 0, 1, [], null as never), false);
+});

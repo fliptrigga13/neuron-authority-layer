@@ -203,7 +203,9 @@ export function merkleProof(leaves: Buffer[], index: number): Buffer[] {
   return proof;
 }
 export function verifyMerkleProof(leaf: Buffer, index: number, leafCount: number, proof: Buffer[], root: Buffer): boolean {
-  if (!Number.isInteger(index) || !Number.isInteger(leafCount)) return false;
+  if (!Buffer.isBuffer(leaf) || !Buffer.isBuffer(root) || !Array.isArray(proof) ||
+      !proof.every((x) => Buffer.isBuffer(x))) return false;
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(leafCount)) return false;
   if (leafCount <= 0 || index < 0 || index >= leafCount || proof.length > 32) return false;
   let node = leaf; let used = 0; let count = leafCount; let idx = index;
   while (count > 1) {
@@ -216,6 +218,22 @@ export function verifyMerkleProof(leaf: Buffer, index: number, leafCount: number
 export interface BatchHeader { root: Buffer; leafCount: number; firstAt: number; lastAt: number; dataHash: Buffer; }
 const CHAIN_DOMAIN = Buffer.from("neuron-receipts-chain-v1");
 export function nextChain(prev: Buffer, batchIndex: number | bigint, b: BatchHeader): Buffer {
+  // Pin every field width/grammar (v0.7.7 RA): unvalidated leafCount
+  // coerced (NaN=0, 1.9=1) and unpinned buffer lengths allowed a
+  // byte-shift collision between prev and dataHash.
+  if (!Buffer.isBuffer(prev) || prev.length !== 32 ||
+      !Buffer.isBuffer(b?.root) || b.root.length !== 32 ||
+      !Buffer.isBuffer(b?.dataHash) || b.dataHash.length !== 32)
+    throw new Error("nextChain: prev/root/dataHash must be 32-byte buffers");
+  if (!Number.isSafeInteger(b.leafCount) || b.leafCount < 0 || b.leafCount > 0xffffffff ||
+      !Number.isSafeInteger(b.firstAt) || b.firstAt < 0 ||
+      !Number.isSafeInteger(b.lastAt) || b.lastAt < b.firstAt)
+    throw new Error("nextChain: batch header fields malformed");
+  if (typeof batchIndex === "number" &&
+      (!Number.isSafeInteger(batchIndex) || batchIndex < 0))
+    throw new Error("nextChain: batchIndex malformed");
+  if (typeof batchIndex === "bigint" && batchIndex < 0n)
+    throw new Error("nextChain: batchIndex malformed");
   const index = Buffer.alloc(8); index.writeBigUInt64LE(BigInt(batchIndex));
   const count = Buffer.alloc(4); count.writeUInt32LE(b.leafCount);
   const first = Buffer.alloc(8); first.writeBigInt64LE(BigInt(b.firstAt));
@@ -226,13 +244,21 @@ export interface Batch extends BatchHeader { receipts: AnyReceipt[]; leaves: Buf
 export function buildBatch(receiptsIn: AnyReceipt[]): Batch {
   const receipts = plainArrayValues(receiptsIn, "buildBatch receipts", PLAIN_ARRAY_LOG_MAX) as AnyReceipt[];
   if (receipts.length === 0) throw new Error("buildBatch: no receipts");
-  const leaves = receipts.map(receiptLeaf); const file = JSON.stringify(receipts);
-  // Loops, never spreads (v0.7.6 RA: Math.min(...200k) RangeError).
+  // Validate timestamps before hashing (v0.7.7: NaN startedAt left
+  // firstMs at Infinity on unvalidated receipts).
   let firstMs = Infinity, lastMs = -Infinity;
-  for (const r of receipts) {
+  for (const rIn of receipts) {
+    // Snapshot first: getters/accessors refused, never invoked; null
+    // and class instances get a named refusal, not a raw TypeError.
+    const r = snapshotFreeze(rIn) as AnyReceipt;
+    if (!Number.isSafeInteger(r.startedAt) || !Number.isSafeInteger(r.completedAt) ||
+        Object.is(r.startedAt, -0) || Object.is(r.completedAt, -0) ||
+        r.startedAt < 0 || r.completedAt < r.startedAt)
+      throw new Error("buildBatch: receipt timestamps must be non-negative safe integers, completedAt >= startedAt");
     if (r.startedAt < firstMs) firstMs = r.startedAt;
     if (r.completedAt > lastMs) lastMs = r.completedAt;
   }
+  const leaves = receipts.map(receiptLeaf); const file = JSON.stringify(receipts);
   const dh = createHash("sha256"); for (const leaf of leaves) dh.update(leaf);
   return { receipts, leaves, file, root: merkleRoot(leaves), leafCount: leaves.length,
     firstAt: Math.floor(firstMs / 1000), lastAt: Math.floor(lastMs / 1000),
@@ -240,15 +266,20 @@ export function buildBatch(receiptsIn: AnyReceipt[]): Batch {
 }
 export interface ReceiptProof { receipt: AnyReceipt; batchIndex: number; leafIndex: number; leafCount: number; proof: Buffer[]; root: Buffer; }
 export function proveReceipt(batch: Batch, batchIndex: number, leafIndex: number): ReceiptProof {
+  if (!Number.isSafeInteger(batchIndex) || batchIndex < 0)
+    throw new Error("proveReceipt: batchIndex must be a non-negative safe integer");
   return { receipt: batch.receipts[leafIndex], batchIndex, leafIndex, leafCount: batch.leafCount,
     proof: merkleProof(batch.leaves, leafIndex), root: batch.root };
 }
 export const checkReceiptProof = (p: ReceiptProof): boolean => {
-  try { return verifyMerkleProof(receiptLeaf(p.receipt), p.leafIndex, p.leafCount, p.proof, p.root); }
+  try {
+    if (!Number.isSafeInteger(p.batchIndex) || p.batchIndex < 0) return false;
+    return verifyMerkleProof(receiptLeaf(p.receipt), p.leafIndex, p.leafCount, p.proof, p.root); }
   catch { return false; }
 };
 export interface HeadPin { leafCount: number; headHash: string; merkleRoot: string; dataHash: string; }
-export function makeHeadPin(receipts: AnyReceipt[]): HeadPin {
+export function makeHeadPin(receiptsIn: AnyReceipt[]): HeadPin {
+  const receipts = plainArrayValues(receiptsIn, "makeHeadPin receipts", PLAIN_ARRAY_LOG_MAX) as AnyReceipt[];
   if (receipts.length === 0) {
     const z = "0".repeat(64);
     return { leafCount: 0, headHash: z, merkleRoot: z, dataHash: sha256().toString("hex") };

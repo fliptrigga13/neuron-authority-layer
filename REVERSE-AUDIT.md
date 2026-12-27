@@ -329,3 +329,33 @@ calls is lifetime O(N^2 log N); raw state-file read has no byte cap before
 parse; aggregate multi-field budgets missing. 1M is an O(1) refusal bound
 for hostile arrays, never a supported-size claim. Yard prototype, no
 live claim. Test counts in the v0.7.6 commit message.
+
+## Gemini v0.7.6 verification + minor-notes reverse audit (v0.7.7)
+
+Gemini verified the v0.7.6 fixes pack: zero proven breaks, both v0.7.5
+minors closed, quadratics fixed, maxLen on all 17 plainArrayValues
+callers, zero regressions. Two observed minors: duplicate untracked
+prunedSpendCommitments logged once per unique key (verdict unchanged),
+and buildBatch NaN startedAt leaving firstMs at Infinity on unvalidated
+receipts. Fixed: problem logged per occurrence (tracked duplicates
+still remove exact count), buildBatch validates safe-integer
+startedAt/completedAt before hashing. Regression pinned.
+Dedicated reverse-audit node, 3 passes on adjacent duplicate-logging
+and NaN/Infinity/float numeric-input paths. Proven medium fixed:
+verifyAnchorPin/verifyAutonomousReceipts NaN caller opts silently
+disabled stale/lag/rollback/budget checks — opts now safe-integer
+validated fail-closed. Proven minors fixed: nextChain field-width
+pinning (leafCount coercion, byte-shift prev/dataHash collision),
+proveReceipt/checkReceiptProof batchIndex validation, buildBatch
+inverted/negative/-0/null/getter receipts, makeHeadPin plain-array
+fence on empty, counts __proto__/constructor corruption (null-proto
+map), direct-helper NaN fail-opens (verifyCapabilityChain,
+checkEvidence, windowSum/windowCount count-all on malformed window,
+deriveTier ceiling grammar, isNarrowing numeric grammar,
+debitMilliFor NaN/negative base), buildCertificate tier/expiry,
+approvalRenderingFor malformed expiry renders do-not-sign,
+verifyMerkleProof null root/proof returns false. Observes kept:
+prunedBurnHashes duplicates never log (admin-prune asymmetry),
+first-only collapsed diagnostics, autonomous verify first-defect
+break with full count/head. 268 tests, 267 pass + 1 CI-workflow skip
+x3 offline, demo exit 0. Yard prototype, no live claim.

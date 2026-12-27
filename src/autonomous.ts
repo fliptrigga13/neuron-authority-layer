@@ -343,6 +343,9 @@ function debitMilliForInner(budget: BudgetParams, tier: 0 | 1 | 2,
     const points = (amount + unit - 1n) / unit;
     amountMilli = points > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(points) * 1000;
   }
+  if (!Number.isSafeInteger(base) || base < 0 ||
+      !Number.isSafeInteger(budget.noveltyDebitMilli) || budget.noveltyDebitMilli < 0)
+    return Number.MAX_SAFE_INTEGER;
   const total = base + amountMilli + (recipientNovel ? budget.noveltyDebitMilli : 0);
   return Math.min(total, Number.MAX_SAFE_INTEGER);
 }
@@ -644,6 +647,17 @@ export function verifyAnchorPin(pin: Signed<AnchorDoc>, receipts: AutoReceipt[],
   const warnings: string[] = [];
   let stale = false;
   try {
+    // Caller opts are numeric inputs too (v0.7.7 RA): NaN now/maxAgeMs/
+    // maxLagReceipts comparisons are all false and silently disabled
+    // stale/lag checks. Malformed opts fail closed.
+    if (!opts || typeof opts !== "object" ||
+        !Number.isSafeInteger(opts.now) || opts.now < 0 ||
+        !Number.isSafeInteger(opts.maxAgeMs) || opts.maxAgeMs < 0 ||
+        (opts.maxLagReceipts !== undefined &&
+          (!Number.isSafeInteger(opts.maxLagReceipts) || opts.maxLagReceipts < 0)))
+      return { ok: false, stale: false,
+        problems: ["anchor verifier opts malformed (now/maxAgeMs/maxLagReceipts must be non-negative safe integers)"],
+        warnings };
     const snap = snapshotFreeze(pin);
     const problem = signedEnvelopeProblem(snap, AUTO_DOMAINS.anchor, "anchor pin");
     if (problem) return { ok: false, stale: false, problems: [problem], warnings };
@@ -3709,6 +3723,16 @@ function verifyAutonomousReceiptsInner(receiptsIn: AutoReceipt[],
       receiptCount: 0, headHash: "0".repeat(64), totalDebitMilli: 0,
       finalBudgetAvailableMilli: null };
   const warnings: string[] = [];
+  for (const [name, v] of [["now", opts.now], ["maxAgeMs", opts.maxAgeMs],
+      ["maxLagReceipts", opts.maxLagReceipts],
+      ["expectedLedgerCounter", opts.expectedLedgerCounter]] as const)
+    if (v !== undefined && (!Number.isSafeInteger(v) || v < 0))
+      problems.push(`verifier opt ${name} malformed (must be a non-negative safe integer)`);
+  if (opts.budget !== undefined &&
+      (!Number.isSafeInteger(opts.budget.capacityMilli) || opts.budget.capacityMilli < 0 ||
+       !Number.isSafeInteger(opts.budget.refillMilliPerSecond) || opts.budget.refillMilliPerSecond < 0 ||
+       !Number.isSafeInteger(opts.budget.initialAvailableMilli) || opts.budget.initialAvailableMilli < 0))
+    problems.push("verifier budget params malformed (capacity/refill/initial must be non-negative safe integers)");
   if (!opts.anchorPin)
     warnings.push("no anchor pin supplied: tail truncation and whole-log rollback are undetectable; a genuine prefix verifies");
   if (opts.checkpoint && !opts.anchorPin)

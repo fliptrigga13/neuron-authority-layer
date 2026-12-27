@@ -141,7 +141,7 @@ export function approvalRenderingFor(input: {
       (input.capabilityTierCeiling !== undefined
         ? ` (leaf tier ceiling ${input.capabilityTierCeiling})` : ""),
     `Args hash (full args): ${argsHash}`,
-    `Expires: ${new Date(input.expiresAt).toISOString()}`,
+    `Expires: ${Number.isSafeInteger(input.expiresAt) && input.expiresAt >= 0 ? new Date(input.expiresAt).toISOString() : "(malformed expiry — do not sign)"}`,
     // Arg lines last: they are the only truncatable part. Every
     // critical line (payload hash, args hash, expiry) precedes them.
     ...argLines,
@@ -263,6 +263,8 @@ export function buildCertificate(input: {
   capabilityChain?: Signed<CapabilityDoc>[]; evidence?: EvidenceCommitment[];
   allowanceHash: string; tier: 2 | 3; nonce: string; expiresAt: number;
 }): ActionCertificate {
+  if (![2,3].includes(input.tier) || !Number.isSafeInteger(input.expiresAt) || input.expiresAt < 0)
+    throw new Error("buildCertificate: tier/expiresAt malformed");
   return { v: 2, agentId: input.proposal.agentId, callId: input.proposal.callId,
     actionHash: actionHashOf(input.proposal), policyHash: input.policy.policyHash,
     capabilityChainHash: input.capabilityChain ? chainHashOf(input.capabilityChain) : null,

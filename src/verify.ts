@@ -113,7 +113,7 @@ function initialStateProblem(v: unknown): string | null {
 
 export function verifyApprovalLog(receiptsIn: unknown, policy: CompiledPolicy,
   pinsIn: LogPins | null = {}): LogCheck {
-  const problems: string[] = []; const counts: Record<string, number> = {};
+  const problems: string[] = []; const counts: Record<string, number> = Object.create(null);
   try {
     return verifyApprovalLogInner(receiptsIn, policy, pinsIn, problems, counts);
   } catch (e) {
@@ -356,8 +356,9 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
           if (n > 0) { if (n === 1) pruneCounts.delete(c); else pruneCounts.set(c, n - 1); }
           else kept.push(c);
         }
-        for (const c of pruneCounts.keys())
-          problems.push(`receipt ${i}: pruned spend commitment was not tracked`);
+        for (const n of pruneCounts.values())
+          for (let k = 0; k < n; k++)
+            problems.push(`receipt ${i}: pruned spend commitment was not tracked`);
         tracked.spendCommitments = kept;
       }
       const expectedStateHash = stateHashOfCommitments({

@@ -49,6 +49,11 @@ function isNarrowingInner(parent: CapabilityDoc, child: CapabilityDoc): string |
   const cm = parseAmount(child.maxAmount), pm = parseAmount(parent.maxAmount);
   if (cm === null || pm === null) return "capability amount is not a base-units integer string";
   if (cm > pm) return "child widens maxAmount";
+  for (const d of [parent, child])
+    if (!Number.isSafeInteger(d.notBefore) || !Number.isSafeInteger(d.expiresAt) ||
+        ![0,1,2].includes(d.tierCeiling) ||
+        !Number.isSafeInteger(d.delegationDepthRemaining) || d.delegationDepthRemaining < 0)
+      return "capability numeric fields malformed";
   if (child.notBefore < parent.notBefore) return "child widens validity start";
   if (child.expiresAt > parent.expiresAt) return "child widens expiry";
   if (child.tierCeiling > parent.tierCeiling) return "child widens tier ceiling";
@@ -121,6 +126,8 @@ export function chainHashOf(chain: Signed<CapabilityDoc>[]): string {
 export function verifyCapabilityChain(chain: Signed<CapabilityDoc>[], policy: CompiledPolicy, now: number,
   runtimeRevokedIds: ReadonlySet<string> = new Set()): CapabilityChainResult {
   try {
+    if (!Number.isSafeInteger(now) || now < 0)
+      return { ok: false, reason: "verification time malformed" };
     if (!Array.isArray(chain) || chain.length === 0) return { ok: false, reason: "empty capability chain" };
     chain = plainArrayValues(chain, "capability chain", (policy.doc.maxDelegationDepth ?? 0) + 1) as Signed<CapabilityDoc>[];
     if (chain.length - 1 > policy.doc.maxDelegationDepth)
