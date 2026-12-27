@@ -62,17 +62,17 @@ separate engine partitions double the budget (proven, documented).
 Node 22.18+, zero dependencies, TypeScript via native type stripping.
 
 ```sh
-npm test          # 263 tests
+npm test          # 268 tests
 node src/cli.ts   # synthetic end-to-end demo
 ```
 
 ## Proof state
 
-263 tests pass: 94 base checker, 64 autonomous-mode build rounds,
+268 tests: 94 base checker, 64 autonomous-mode build rounds,
 73 reverse-audit adversarial probes (24 breaks found and fixed across
-three audit passes), plus 13 Gemini-audit and 19 Gemini phone-audit /
+three audit passes), plus 18 Gemini-audit and 19 Gemini phone-audit /
 reverse-audit regressions. (In a tree without
-.github/workflows/ci.yml the CI byte-equality test skips: 262 pass,
+.github/workflows/ci.yml the CI byte-equality test skips: 267 pass,
 1 skipped.) Three identical
 runs, offline socket block via `scripts/offline-guard.mjs`. CI workflow
 (read-only permissions, SHA-pinned actions) is prepared and
