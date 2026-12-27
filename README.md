@@ -6,7 +6,7 @@ An AI agent wants to act. This layer checks first. A human signs the policy and 
 
 What is proven today, in the yard only:
 
-1. 289 tests pass, three identical runs, clean clone checked.
+1. 296 tests pass, three identical runs, clean clone checked.
 2. An outside Gemini audit closed at zero proven breaks on v0.7.7.
 3. One demo anchor pin is live on Solana devnet, finalized, test cluster, no value.
 4. The gateway approver flow runs local only. Tier 3 actions have no auto path at any budget.
@@ -18,6 +18,7 @@ No Neuron integration yet. No mainnet. No money movement. No production claim. N
 Run it:
 
 npm test
+node scripts/tester-pack.ts
 node scripts/approver-demo.ts
 node src/cli.ts
 
@@ -111,20 +112,22 @@ See `docs/gateway-approver.md`.
 Node 22.18+, zero dependencies, TypeScript via native type stripping.
 
 ```sh
-npm test          # 289 tests
-node scripts/devnet-anchor.ts  # live devnet anchor demo (faucet-funded ephemeral payer)
+npm test          # 296 tests
+node scripts/tester-pack.ts  # external tester pack, offline (docs/EXTERNAL-TESTER.md)
+node scripts/devnet-anchor.ts  # maintainer write-path devnet demo, not the tester journey (docs/EXTERNAL-TESTER.md)
 node src/cli.ts   # synthetic end-to-end demo
 node scripts/approver-demo.ts  # gateway approver queue demo
 ```
 
 ## Proof state
 
-289 tests: 94 base checker, 10 Solana devnet anchor, 64 autonomous-mode build rounds,
+296 tests: 94 base checker, 10 Solana devnet anchor, 64 autonomous-mode build rounds,
 73 reverse-audit adversarial probes (24 breaks found and fixed across
 three audit passes), 18 Gemini-audit and 19 Gemini phone-audit /
-reverse-audit regressions, plus 11 gateway approver flow tests.
+reverse-audit regressions, 11 gateway approver flow tests, plus 7
+external tester-pack logic tests.
 (In a tree without .github/workflows/ci.yml the CI byte-equality test
-skips: 288 pass, 1 skipped.) Three identical runs, offline socket
+skips: 295 pass, 1 skipped.) Three identical runs, offline socket
 block via `scripts/offline-guard.mjs`. CI workflow (read-only
 permissions, SHA-pinned actions) is on GitHub as an exact copy of
 docs/ci-workflow.yml; Actions execution is currently blocked by a
