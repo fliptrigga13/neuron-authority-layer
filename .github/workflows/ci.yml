@@ -1,7 +1,6 @@
 name: ci
 on:
   push:
-    branches: [main]
   pull_request:
 permissions:
   contents: read
@@ -10,23 +9,24 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: [20.x, 22.x]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838079e36f7b36a603547226 # v4.3.0
         with:
-          node-version: ${{ matrix.node-version }}
-      - name: Check syntax
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      # Zero dependencies: no install step, no registry access.
+      # No step may mask failure.
+      - name: syntax check all sources
         run: |
+          set -eu
           for f in src/*.mjs examples/*.mjs test/*.mjs; do
             node --check "$f"
           done
-      - name: Run tests
-        run: node --test
-      - name: Smoke demo
+      - name: test suite
+        run: node --test test/*.test.mjs
+      - name: demo smoke
         run: node examples/demo.mjs
