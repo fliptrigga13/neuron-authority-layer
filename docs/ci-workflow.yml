@@ -23,7 +23,12 @@ jobs:
       - name: syntax check all sources
         run: |
           for f in src/*.ts test/*.ts scripts/*.mjs; do node --check "$f"; done
+      # Guard is loaded into node directly, never around npm: the guard
+      # blocks child_process, and npm itself spawns a shell for scripts.
+      # Test children inherit NODE_OPTIONS from the runner environment
+      # only when set there; --import here guards the runner, and each
+      # test file process is spawned by the runner from this node.
       - name: test suite, offline socket block
-        run: NODE_OPTIONS="--import ./scripts/offline-guard.mjs" npm test
+        run: NODE_OPTIONS="--import ./scripts/offline-guard.mjs" node --test test/*.test.ts
       - name: demo, offline socket block
-        run: NODE_OPTIONS="--import ./scripts/offline-guard.mjs" npm run demo
+        run: node --import ./scripts/offline-guard.mjs src/cli.ts

@@ -1,10 +1,10 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync,
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync,
   statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ApprovalReceipt } from "./neuron.ts";
 import { DOMAINS, cloneKeyPair, keyMaterialProblem, signDoc, verifyDoc, type KeyPair, type Signed } from "./keys.ts";
-import { errorText, isHex64, isHex128, parseStrictJson, snapshotFreeze } from "./canonical.ts";
+import { errorText, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys } from "./canonical.ts";
 import type { AdminDoc } from "./gate.ts";
 
 /** Pluggable atomic authority store, Round 3.
@@ -105,42 +105,93 @@ const cloneState = (s: PolicyState): PolicyState => {
   const { receipts, ...rest } = s;
   return { ...structuredClone(rest), receipts: [...receipts] };
 };
+/** Durability helpers shared by both file stores (phone audit): a
+ * rename alone is not durable — the tmp file's bytes must be fsynced
+ * before the rename and the containing directory fsynced after it, or
+ * a power loss can resurrect the pre-commit state (burns/debits rolled
+ * back) even though the commit reported success. Directory fsync is
+ * POSIX; on win32 it is unsupported and skipped (file fsync still runs). */
+export function writeTmpFileFsync(tmpPath: string, body: string): void {
+  const fd = openSync(tmpPath, "wx");
+  try { writeFileSync(fd, body); fsyncSync(fd); }
+  finally { closeSync(fd); }
+}
+export function fsyncParentDir(filePath: string): void {
+  if (process.platform === "win32") return;
+  const fd = openSync(dirname(filePath), "r");
+  try { fsyncSync(fd); } finally { closeSync(fd); }
+}
 const STRING_LIST_FIELDS = ["nonces","certNonces","calls","presenterNonces","adminNonces",
   "revokedCaps","revokedApprovers","pendingPrunedBurnHashes","pendingPrunedSpendCommitments"] as const;
 /** Shape-validate a loaded/seeded state. Malformed state is refused
- * (throw, fail closed), never silently coerced into fresh authority. */
+ * (throw, fail closed), never silently coerced into fresh authority.
+ * Strict schema (phone audit): unknown fields are refused at the state,
+ * spend-event, genesis, and pending-clock-recovery levels, and every
+ * signatureHex must be hex128 (a bare string check accepted "x"). */
+const POLICY_STATE_KEYS = ["nonces","certNonces","calls","presenterNonces","adminNonces",
+  "spendEvents","paused","revokedCaps","revokedApprovers","receipts","headHash",
+  "highWaterMs","initialized","inheritedFrom","burnedAt","pendingPrunedBurnHashes",
+  "pendingPrunedSpendCommitments","pendingClockRecovery","checkpointPrevHash","genesis",
+  "successorClaim","sealedBySuccessor","freshStartAckHash","recoveryFloorMs",
+  "refusalWindowStart","refusalCount"] as const;
 export function policyStateShapeProblem(partial: unknown): string | null {
   if (partial === undefined) return null;
-  if (!partial || typeof partial !== "object" || Array.isArray(partial)) return "policy state is not an object";
+  const strict = strictKeys(partial, POLICY_STATE_KEYS, "policy state");
+  if (strict) return strict;
   const s = partial as Record<string, unknown>;
   for (const f of STRING_LIST_FIELDS)
     if (s[f] !== undefined && (!Array.isArray(s[f]) || !(s[f] as unknown[]).every((x) => typeof x === "string")))
       return `policy state ${f} must be a list of strings`;
-  if (s.spendEvents !== undefined && (!Array.isArray(s.spendEvents) || !(s.spendEvents as unknown[]).every((e) =>
-      e && typeof e === "object" && typeof (e as SpendEvent).action === "string" &&
-      typeof (e as SpendEvent).amount === "string" && Number.isSafeInteger((e as SpendEvent).at) &&
-      typeof (e as SpendEvent).callKey === "string")))
-    return "policy state spendEvents malformed";
-  if (s.receipts !== undefined && !Array.isArray(s.receipts)) return "policy state receipts must be a list";
+  if (s.spendEvents !== undefined) {
+    if (!Array.isArray(s.spendEvents)) return "policy state spendEvents malformed";
+    for (const e of s.spendEvents as unknown[]) {
+      if (strictKeys(e, ["action","amount","at","callKey"], "policy state spendEvent"))
+        return "policy state spendEvents malformed (strict schema)";
+      const ev = e as SpendEvent;
+      if (typeof ev.action !== "string" || parseAmount(ev.amount) === null ||
+          !Number.isSafeInteger(ev.at) || ev.at < 0 || typeof ev.callKey !== "string")
+        return "policy state spendEvents malformed";
+    }
+  }
+  if (s.receipts !== undefined && (!Array.isArray(s.receipts) ||
+      !(s.receipts as unknown[]).every((r) => r && typeof r === "object" && !Array.isArray(r))))
+    return "policy state receipts must be a list of objects";
   if (s.paused !== undefined && typeof s.paused !== "boolean") return "policy state paused must be boolean";
   if (s.initialized !== undefined && typeof s.initialized !== "boolean") return "policy state initialized must be boolean";
-  if (s.highWaterMs !== undefined && !Number.isSafeInteger(s.highWaterMs)) return "policy state highWaterMs must be a safe integer";
+  if (s.highWaterMs !== undefined && (!Number.isSafeInteger(s.highWaterMs) || (s.highWaterMs as number) < 0))
+    return "policy state highWaterMs must be a non-negative safe integer";
   if (s.headHash !== undefined && !isHex64(s.headHash)) return "policy state headHash must be hex64";
   if (s.burnedAt !== undefined && (!s.burnedAt || typeof s.burnedAt !== "object" || Array.isArray(s.burnedAt) ||
-      !Object.values(s.burnedAt as Record<string, unknown>).every((x) => Number.isSafeInteger(x))))
+      !Object.values(s.burnedAt as Record<string, unknown>).every(
+        (x) => Number.isSafeInteger(x) && (x as number) >= 0)))
     return "policy state burnedAt malformed";
-  if (s.inheritedFrom !== undefined && typeof s.inheritedFrom !== "string") return "policy state inheritedFrom must be string";
+  if (s.inheritedFrom !== undefined && !isHex64(s.inheritedFrom))
+    return "policy state inheritedFrom must be hex64";
   if (s.checkpointPrevHash !== undefined && !isHex64(s.checkpointPrevHash)) return "policy state checkpointPrevHash must be hex64";
   for (const f of ["successorClaim","sealedBySuccessor","freshStartAckHash"])
-    if (s[f] !== undefined && typeof s[f] !== "string") return `policy state ${f} must be string`;
+    if (s[f] !== undefined && !isHex64(s[f])) return `policy state ${f} must be hex64`;
   for (const f of ["recoveryFloorMs","refusalWindowStart","refusalCount"])
-    if (s[f] !== undefined && !Number.isSafeInteger(s[f])) return `policy state ${f} must be a safe integer`;
+    if (s[f] !== undefined && (!Number.isSafeInteger(s[f]) || (s[f] as number) < 0))
+      return `policy state ${f} must be a non-negative safe integer`;
   if (s.genesis !== undefined) {
+    if (strictKeys(s.genesis, ["policyHash","checkerPublicKeyHex","signatureHex","at"],
+        "policy state genesis"))
+      return "policy state genesis marker malformed (strict schema)";
     const g = s.genesis as Record<string, unknown>;
-    if (!g || typeof g !== "object" || Array.isArray(g) || !isHex64(g.policyHash) ||
-        !isHex64(g.checkerPublicKeyHex) || typeof g.signatureHex !== "string" ||
-        !Number.isSafeInteger(g.at))
+    if (!isHex64(g.policyHash) || !isHex64(g.checkerPublicKeyHex) ||
+        !isHex128(g.signatureHex) || !Number.isSafeInteger(g.at) || (g.at as number) < 0)
       return "policy state genesis marker malformed";
+  }
+  if (s.pendingClockRecovery !== undefined) {
+    if (strictKeys(s.pendingClockRecovery,
+        ["doc","signer","publicKeyHex","signatureHex","domain"],
+        "policy state pendingClockRecovery"))
+      return "policy state pendingClockRecovery malformed (strict schema)";
+    const pc = s.pendingClockRecovery as Record<string, unknown>;
+    if (!pc.doc || typeof pc.doc !== "object" || Array.isArray(pc.doc) ||
+        typeof pc.signer !== "string" || !isHex64(pc.publicKeyHex) ||
+        !isHex128(pc.signatureHex) || typeof pc.domain !== "string")
+      return "policy state pendingClockRecovery malformed";
   }
   return null;
 }
@@ -274,17 +325,41 @@ export class FileAuthorityStore implements AuthorityStore {
         writeFileSync(fd, token);
         return { fd, token };
       } catch {
+        // PID-liveness fence (phone audit, parity with
+        // FileAutonomousStore): a lock whose owner pid is ALIVE is
+        // never stolen, however old its mtime — age-only stealing let
+        // a slow transaction be raced by a stealer that double-commits
+        // burns/spend. Dead owner (ESRCH) recovers immediately;
+        // unparseable token falls back to stale-age stealing; pid
+        // reuse only delays recovery to the timeout (fail closed).
         try {
           const st = statSync(lockPath);
-          if (Date.now() - st.mtimeMs > this.#staleLockMs) {
+          let holder = "";
+          try { holder = readFileSync(lockPath, "utf8"); } catch { holder = ""; }
+          const pid = Number(holder.split(":")[0]);
+          let steal = false;
+          if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid) {
+            try { process.kill(pid, 0); }
+            catch (e) {
+              if ((e as { code?: string }).code === "ESRCH") steal = true;
+              // EPERM etc: owner exists but unsignalable -> alive.
+            }
+          } else if (!Number.isSafeInteger(pid) || pid <= 0) {
+            steal = Date.now() - st.mtimeMs > this.#staleLockMs;
+          }
+          if (steal) {
             const again = statSync(lockPath);
-            if (again.ino === st.ino && again.mtimeMs === st.mtimeMs) {
+            let holderAgain = "";
+            try { holderAgain = readFileSync(lockPath, "utf8"); } catch { holderAgain = ""; }
+            if (again.ino === st.ino && again.mtimeMs === st.mtimeMs &&
+                holderAgain === holder) {
               try { unlinkSync(lockPath); } catch { /* raced */ }
               continue;
             }
           }
         } catch { continue; }
-        if (Date.now() > deadline) throw new Error("FileAuthorityStore: lock timeout");
+        if (Date.now() > deadline)
+          throw new Error("FileAuthorityStore: lock timeout (contention; fail closed, no commit attempted)");
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
       }
     }
@@ -296,22 +371,51 @@ export class FileAuthorityStore implements AuthorityStore {
         unlinkSync(`${this.#path}.lock`);
     } catch { /* already gone or replaced: not ours to remove */ }
   }
+  #rawStateFile(): string | null {
+    try { return readFileSync(this.#path, "utf8"); } catch { return null; }
+  }
   #loadAll(): Record<string, PolicyState> {
     if (!existsSync(this.#path)) return {};
     const raw = readFileSync(this.#path, "utf8");
-    if (!raw.trim()) {
-      if (this.#statePublicKeyHex) throw new Error("FileAuthorityStore: state file empty but signed state is required");
-      return {};
-    }
+    if (!raw.trim())
+      // An existing-but-empty file is truncation/tamper evidence, never
+      // fresh authority (fresh = file absent), signed or unsigned.
+      throw new Error("FileAuthorityStore: state file empty (truncated state refused; fail closed)");
     let parsed: unknown;
     try { parsed = parseStrictJson(raw); }
     catch { throw new Error("FileAuthorityStore: state file is corrupt JSON (fail closed)"); }
     const env = parsed as StateEnvelope;
-    if (!env || typeof env !== "object" || env.v !== 1 || typeof env.states !== "object" || env.states === null) {
+    if (!env || typeof env !== "object" || Array.isArray(env) || env.v !== 1 ||
+        typeof env.states !== "object" || env.states === null || Array.isArray(env.states)) {
       if (this.#statePublicKeyHex)
         throw new Error("FileAuthorityStore: unsigned/legacy state refused (signed state required)");
+      // Legacy unsigned shape (pre-envelope bare partition map): still
+      // shape-validated partition by partition (phone audit) — a bare
+      // array/string/number or a malformed partition is refused, never
+      // coerced into fresh authority. Unsigned = host file trust only.
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+        throw new Error("FileAuthorityStore: legacy unsigned state shape refused (fail closed)");
+      for (const [hash, st] of Object.entries(parsed as Record<string, unknown>)) {
+        const problem = policyStateShapeProblem(st);
+        if (problem)
+          throw new Error(`FileAuthorityStore: legacy unsigned state for ${hash.slice(0, 8)} refused: ${problem}`);
+      }
       return parsed as Record<string, PolicyState>;
     }
+    // Strict envelope schema: unknown fields are unauthenticated (the
+    // signature covers only {v, states}) and refused, signed or not.
+    const envStrict = strictKeys(env,
+      ["v","states","signerPublicKeyHex","signatureHex"], "FileAuthorityStore state envelope");
+    if (envStrict) throw new Error(`FileAuthorityStore: ${envStrict} (fail closed)`);
+    // Half-signed envelope (exactly one of signer/signature) is refused
+    // in every mode; present fields must be well-formed hex even when
+    // this instance runs unsigned (host-trust) and cannot verify them.
+    const hasSigner = env.signerPublicKeyHex !== undefined;
+    const hasSig = env.signatureHex !== undefined;
+    if (hasSigner !== hasSig)
+      throw new Error("FileAuthorityStore: half-signed state envelope refused (fail closed)");
+    if (hasSigner && (!isHex64(env.signerPublicKeyHex) || !isHex128(env.signatureHex)))
+      throw new Error("FileAuthorityStore: state envelope signerPublicKeyHex must be hex64 and signatureHex must be hex128");
     if (this.#statePublicKeyHex) {
       if (env.signerPublicKeyHex !== this.#statePublicKeyHex || !isHex128(env.signatureHex) ||
           !verifyDoc(this.#statePublicKeyHex, DOMAINS.storeState,
@@ -324,11 +428,19 @@ export class FileAuthorityStore implements AuthorityStore {
     }
     return env.states;
   }
-  #saveAll(all: Record<string, PolicyState>, lock: { fd: number; token: string }): void {
+  #saveAll(all: Record<string, PolicyState>, lock: { fd: number; token: string },
+    loadedRaw: string | null): void {
     let held = "";
     try { held = readFileSync(`${this.#path}.lock`, "utf8"); } catch { held = ""; }
     if (held !== lock.token)
       throw new Error("FileAuthorityStore: lock lost mid-transaction; commit aborted (rollback)");
+    // loadedRaw CAS (phone audit, parity with FileAutonomousStore): if
+    // the state file changed since this transaction loaded it (lock
+    // stolen, external writer, copied-file fork merged back), committing
+    // would roll back the other writer's burns/spend. Abort instead.
+    if (this.#rawStateFile() !== loadedRaw)
+      throw new Error(
+        "FileAuthorityStore: state file changed mid-transaction (concurrent commit); commit aborted, no rollback of the other writer");
     let envelope: StateEnvelope;
     if (this.#stateKey) {
       envelope = { v: 1, states: all, signerPublicKeyHex: this.#stateKey.publicKeyHex,
@@ -339,18 +451,34 @@ export class FileAuthorityStore implements AuthorityStore {
       envelope = { v: 1, states: all };
     }
     const tmp = `${this.#path}.tmp-${process.pid}-${randomUUID()}`;
-    writeFileSync(tmp, JSON.stringify(envelope));
+    const body = JSON.stringify(envelope);
+    writeTmpFileFsync(tmp, body);
+    // Re-check lock ownership + CAS immediately before the rename to
+    // shrink the check-then-rename race window.
+    let heldNow = "";
+    try { heldNow = readFileSync(`${this.#path}.lock`, "utf8"); } catch { heldNow = ""; }
+    if (heldNow !== lock.token || this.#rawStateFile() !== loadedRaw) {
+      try { unlinkSync(tmp); } catch { /* best effort */ }
+      throw new Error("FileAuthorityStore: lock lost or state changed before commit rename; commit aborted");
+    }
     renameSync(tmp, this.#path);
+    fsyncParentDir(this.#path);
+    // Post-rename verify: a concurrent writer renaming over us means
+    // our commit is not durable; throw so the caller fails closed.
+    if (this.#rawStateFile() !== body)
+      throw new Error(
+        "FileAuthorityStore: commit overwritten by a concurrent writer (lock race lost); fail closed, restart this gate");
   }
   transact<T>(policyHash: string, fn: (state: PolicyState) => T): T {
     const lock = this.#acquireLock();
     try {
+      const loadedRaw = this.#rawStateFile();
       const all = this.#loadAll();
       const draft = normalize(all[policyHash]);
       const result = fn(draft);
       draft.initialized = true;
       all[policyHash] = draft;
-      this.#saveAll(all, lock);
+      this.#saveAll(all, lock, loadedRaw);
       return result;
     } finally { this.#releaseLock(lock); }
   }
@@ -360,6 +488,7 @@ export class FileAuthorityStore implements AuthorityStore {
   inheritState(fromPolicyHash: string, toPolicyHash: string): boolean {
     const lock = this.#acquireLock();
     try {
+      const loadedRaw = this.#rawStateFile();
       const all = this.#loadAll();
       const target = all[toPolicyHash] ? normalize(all[toPolicyHash]) : undefined;
       if (target?.initialized) return false;
@@ -371,7 +500,7 @@ export class FileAuthorityStore implements AuthorityStore {
       from.successorClaim = toPolicyHash; from.sealedBySuccessor = toPolicyHash;
       all[fromPolicyHash] = from;
       all[toPolicyHash] = inheritedCopy(from, fromPolicyHash);
-      this.#saveAll(all, lock);
+      this.#saveAll(all, lock, loadedRaw);
       return true;
     } finally { this.#releaseLock(lock); }
   }
@@ -381,13 +510,14 @@ export class FileAuthorityStore implements AuthorityStore {
   claimSuccessor(fromPolicyHash: string, toPolicyHash: string): boolean {
     const lock = this.#acquireLock();
     try {
+      const loadedRaw = this.#rawStateFile();
       const all = this.#loadAll();
       const from = all[fromPolicyHash] ? normalize(all[fromPolicyHash]) : emptyPolicyState();
       if (from.successorClaim !== undefined && from.successorClaim !== toPolicyHash) return false;
       from.successorClaim = toPolicyHash; from.sealedBySuccessor = toPolicyHash;
       from.initialized = true;
       all[fromPolicyHash] = from;
-      this.#saveAll(all, lock);
+      this.#saveAll(all, lock, loadedRaw);
       return true;
     } finally { this.#releaseLock(lock); }
   }

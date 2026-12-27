@@ -7,9 +7,9 @@
   "private": true,
   "scripts": {
     "demo": "node src/cli.ts",
-    "test": "node --test test/gate.test.ts test/policy-capability.test.ts test/receipts-verify.test.ts test/round2-regressions.test.ts test/round3-regressions.test.ts test/final-regressions.test.ts test/pass2-regressions.test.ts test/pass3-regressions.test.ts test/autonomous.test.ts test/autonomous-round2.test.ts test/autonomous-round3.test.ts test/reverse-audit-pass1.test.ts test/reverse-audit-pass2.test.ts test/reverse-audit-pass3.test.ts test/gemini-audit.test.ts"
+    "test": "node --test test/gate.test.ts test/policy-capability.test.ts test/receipts-verify.test.ts test/round2-regressions.test.ts test/round3-regressions.test.ts test/final-regressions.test.ts test/pass2-regressions.test.ts test/pass3-regressions.test.ts test/autonomous.test.ts test/autonomous-round2.test.ts test/autonomous-round3.test.ts test/reverse-audit-pass1.test.ts test/reverse-audit-pass2.test.ts test/reverse-audit-pass3.test.ts test/gemini-audit.test.ts test/gemini-phone-audit.test.ts"
   },
   "type": "module",
-  "version": "0.7.2-autonomous-yard",
+  "version": "0.7.3-autonomous-yard",
   "license": "MIT"
 }

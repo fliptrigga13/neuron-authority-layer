@@ -40,6 +40,9 @@ export function errorText(e: unknown): string {
  * surrogates (not valid Unicode scalar text; UTF-8 encoders disagree). */
 export function canonicalStringProblem(s: string): string | null {
   if (s.includes("\r")) return "CR refused (LF only)";
+  // DEL (0x7f) is a control character some parsers/terminals strip or
+  // reinterpret; it has no place in signed/canonical text (phone audit).
+  if (s.includes("\u007f")) return "DEL (0x7f) refused";
   if (s.normalize("NFC") !== s) return "non-NFC string refused";
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
@@ -106,7 +109,16 @@ export function isCleanString(v: unknown): v is string {
 }
 export function strictKeys(obj: unknown, allowed: readonly string[], label: string): string | null {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return `${label} is not an object`;
-  for (const k of Object.keys(obj as object)) if (!allowed.includes(k)) return `${label} has unknown field "${k}" (strict schema)`;
+  // Reflect.ownKeys, not Object.keys: symbol-keyed and non-enumerable
+  // fields are hidden authority a strict schema must refuse, not miss
+  // (reverse audit of the phone fixes).
+  for (const k of Reflect.ownKeys(obj as object)) {
+    if (typeof k !== "string" || !allowed.includes(k))
+      return `${label} has unknown field "${String(k)}" (strict schema)`;
+    const d = Object.getOwnPropertyDescriptor(obj as object, k);
+    if (d && !d.enumerable)
+      return `${label} has hidden non-enumerable field "${k}" (strict schema)`;
+  }
   return null;
 }
 /** Deep-freeze plain data only (plain objects and arrays; non-proxy).
@@ -187,15 +199,22 @@ export function snapshotFreeze<T>(value: T): T {
   };
   return clone(value, 0) as T;
 }
-/** Strict JSON text intake (Gemini audit v2): JSON.parse silently keeps
- * the last duplicate key, so parser A can approve what parser B reads
- * differently. Scan first: duplicate keys at any object level (after
- * escape decoding, so "a" and "\u0061" collide), CR bytes, and
- * non-NFC/lone-surrogate strings are refused before JSON.parse runs.
- * Throws on any problem; callers fail closed. */
+/** Strict JSON text intake (Gemini audit v2 + phone audit v0.7.2):
+ * JSON.parse silently keeps the last duplicate key, rounds unsafe
+ * integers, normalizes -0 to 0, and materializes "__proto__" keys that
+ * downstream spreads/assignments can turn into prototype pollution, so
+ * parser A can approve what parser B reads differently. Scan first:
+ * duplicate keys at any object level (after escape decoding, so "a"
+ * and "\u0061" collide), "__proto__" keys, CR bytes, DEL (0x7f) raw or
+ * escaped, non-NFC/lone-surrogate strings, non-integer numbers, -0,
+ * and integers outside the safe range are refused before JSON.parse
+ * runs. Throws on any problem; callers fail closed. */
+const LITERAL_RE = /(true|false|null|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?)/y;
 export function parseStrictJson(raw: string): unknown {
   if (typeof raw !== "string" || raw.includes("\r")) throw new Error("strictJson: CR refused (LF only)");
-  let i = 0; const n = raw.length;
+  if (typeof raw === "string" && raw.includes("\u007f"))
+    throw new Error("strictJson: DEL (0x7f) refused");
+  let i = 0; const n = raw.length; let nodes = 0;
   const ws = () => { while (i < n && (raw[i] === " " || raw[i] === "\n" || raw[i] === "\t")) i++; };
   const str = (): string => {
     if (raw[i] !== '"') throw new Error("strictJson: expected string");
@@ -216,6 +235,7 @@ export function parseStrictJson(raw: string): unknown {
     return decoded as string;
   };
   const value = (depth: number): void => {
+    if (++nodes > MAX_NODES) throw new Error("strictJson: too many nodes (intake size bound)");
     if (depth > MAX_DEPTH) throw new Error("strictJson: too deep");
     ws();
     const c = raw[i];
@@ -224,6 +244,8 @@ export function parseStrictJson(raw: string): unknown {
       if (raw[i] === "}") { i++; return; }
       for (;;) {
         ws(); const k = str();
+        if (k === "__proto__")
+          throw new Error('strictJson: "__proto__" key refused (prototype pollution)');
         if (seen.has(k)) throw new Error(`strictJson: duplicate key "${k}" refused`);
         seen.add(k); ws();
         if (raw[i] !== ":") throw new Error("strictJson: expected colon");
@@ -244,10 +266,23 @@ export function parseStrictJson(raw: string): unknown {
       }
     }
     if (c === '"') { str(); return; }
-    const m = /^(true|false|null|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?)/.exec(raw.slice(i));
+    // Sticky regex anchored at i: slicing raw.slice(i) per literal
+    // copies the whole remainder each time (O(n^2) CPU/memory on a
+    // long array of numbers — a CPU DoS in state-file intake).
+    LITERAL_RE.lastIndex = i;
+    const m = LITERAL_RE.exec(raw);
     if (!m) throw new Error("strictJson: bad literal");
     if (m[3] || m[4]) throw new Error("strictJson: non-integer number refused (amounts are decimal strings)");
-    i += m[0].length;
+    const token = m[0];
+    if (token === "-0") throw new Error("strictJson: -0 refused (sign of zero is not canonical)");
+    if (token !== "true" && token !== "false" && token !== "null") {
+      // JSON.parse would silently round 9007199254740993 to ...992;
+      // compare exactly with BigInt before any Number conversion.
+      const v = BigInt(token);
+      if (v > BigInt(Number.MAX_SAFE_INTEGER) || v < BigInt(Number.MIN_SAFE_INTEGER))
+        throw new Error("strictJson: unsafe integer refused (outside safe-integer range)");
+    }
+    i += token.length;
   };
   value(0); ws();
   if (i !== n) throw new Error("strictJson: trailing data refused");

@@ -596,7 +596,7 @@ person-protection claim.**
 
 ```sh
 node src/cli.ts   # synthetic end-to-end demo
-npm test          # 241 tests (231 autonomous v2 + 10 Gemini-audit regressions)
+npm test          # 260 tests (231 autonomous v2 + 10 Gemini-audit + 19 Gemini phone-audit/reverse regressions)
 ```
 
 Node 22.18+, TypeScript via native type stripping, zero dependencies.
@@ -621,6 +621,55 @@ surrogates, and non-integer numbers; JSON text intake
 ones. Canonical key order is UTF-16 code-unit order (JS default);
 a second-language verifier must match that, astral keys included.
 Trust boundaries and non-goals: see `THREAT_MODEL.md`.
+
+## Gemini phone-audit points applied (v0.7.2)
+
+A second Gemini audit (phone) named intake/store/guard gaps; each is
+fixed and pinned by a named regression in
+`test/gemini-phone-audit.test.ts` (19 tests):
+
+- `parseStrictJson` refuses unsafe integers (exact BigInt range check,
+  no silent rounding), `-0`, DEL (0x7f, raw or escaped; canonical
+  strings too), and `__proto__` keys at any depth. Literal scanning
+  uses a sticky anchored regex instead of slicing the remainder per
+  literal (was O(n^2) CPU on long number arrays).
+- `deepFreeze` recurses into children of an already shallow-frozen
+  parent, traverses symbol/non-enumerable keys, refuses accessors
+  without invoking them and non-plain/internal-slot values atomically
+  (v0.7.2 public fix, retained); gate/autonomous receipts are
+  deep-frozen clones. `strictKeys` likewise refuses symbol-keyed and
+  hidden non-enumerable fields; `parseStrictJson` intake is node-bounded.
+- `FileAuthorityStore` reaches parity with `FileAutonomousStore`:
+  PID-liveness lock (live owner never stolen on age, dead owner
+  recovers, unparseable token falls back to stale-age), `loadedRaw`
+  compare-and-swap abort on mid-transaction change, lock+CAS recheck
+  before rename, post-rename overwrite detection.
+- Both file stores: strict-keys state envelopes (unknown fields are
+  unauthenticated and refused), half-signed envelopes refused,
+  `signerPublicKeyHex` hex64 / `signatureHex` hex128 enforced in every
+  mode, legacy unsigned shapes shape-validated partition by partition
+  (bare array/scalar/malformed partition refused), strict policy-state
+  schema incl. genesis `signatureHex` hex128. Commits fsync the tmp
+  file before rename and the parent directory after it (POSIX;
+  directory fsync skipped on win32).
+- Helper getters fail closed: gate `receipts`, `allowanceHashFor`, and
+  `spendEventsSnapshot` throw on a corrupt/unreadable store instead of
+  returning `[]` / zero-hash empty defaults.
+- `scripts/offline-guard.mjs` also blocks `net.Socket.prototype.connect`
+  (backstop under http/https/tls/http2), `tls.connect`, dgram
+  createSocket/send/connect/bind, `http2.connect`, the whole
+  `dns.promises` surface, the `WebSocket` constructor, and
+  `child_process` (only re-spawning this node binary with the guard
+  inherited via `NODE_OPTIONS` stays allowed, for lock-contention
+  tests). Stated limit: defense-in-depth for the test process, not a
+  sandbox — ESM named-import snapshots of some builtin functions
+  cannot be retroactively replaced; prototype/shared-object patches
+  are the backstop and real network I/O still needs a socket. CI loads
+  the guard into `node --test` directly, never around `npm` (npm spawns
+  a shell for scripts, which the guard now blocks).
+- CI byte equality: `docs/ci-workflow.yml` and
+  `.github/workflows/ci.yml` are asserted byte-identical when the
+  latter is present.
 
 ## Assumptions inventory (each load-bearing, none discharged)
 
@@ -753,7 +802,7 @@ explicit floor value and warning ack, never automated from the host
 clock), are regression-tested not to refill caps or resurrect burned
 admin nonces under floor-bounded retention and monotonic logical
 time; the WYSIWYS rendering hard-caps at 6000 chars with the payload
-hash line always present. 241 tests pass, including
+hash line always present. 260 tests pass, including
 regressions for rounds 1-3 breaks, reverse-audit pass 1 P0/L1-L7,
 pass 2 M1-M3 plus residuals, pass 3 N1/N2, autonomous-mode
 reverse-audit pass 1/2/3, and a seeded differential fuzz (40

@@ -3,7 +3,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync,
   statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
-  errorText, hashJson, isCleanString, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys,
+  deepFreeze, errorText, hashJson, isCleanString, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys,
 } from "./canonical.ts";
 import {
   DOMAINS, cloneKeyPair, keyMaterialProblem, signDoc, signed, signedEnvelopeProblem, verifyDoc,
@@ -22,7 +22,7 @@ import { applicability, callCapFor, deriveTier, preliminaryTier, windowCount, wi
 import {
   actionHashOf, type ApprovalGate, type GateResult, type Presented, type Proposal,
 } from "./gate.ts";
-import type { SpendEvent } from "./store.ts";
+import { fsyncParentDir, writeTmpFileFsync, type SpendEvent } from "./store.ts";
 
 /** Autonomous mode (Round 3 final hardened, synthetic yard only).
  *
@@ -1169,18 +1169,42 @@ export class FileAutonomousStore implements AutonomousStateStore {
   #loadAll(): Record<string, StoredAutonomousState> {
     if (!existsSync(this.#path)) return {};
     const raw = readFileSync(this.#path, "utf8");
-    if (!raw.trim()) {
-      if (this.#statePublicKeyHex)
-        throw new AutonomousError("FileAutonomousStore: state file empty but signed state is required");
-      return {};
-    }
+    if (!raw.trim())
+      throw new AutonomousError("FileAutonomousStore: state file empty (truncated state refused; fail closed)");
     let parsed: unknown;
     try { parsed = parseStrictJson(raw); }
     catch { throw new AutonomousError("FileAutonomousStore: state file is corrupt JSON (fail closed)"); }
     const env = parsed as AutoStateFile;
-    if (!env || typeof env !== "object" || env.v !== 1 ||
-        typeof env.partitions !== "object" || env.partitions === null)
+    if (!env || typeof env !== "object" || Array.isArray(env) || env.v !== 1 ||
+        typeof env.partitions !== "object" || env.partitions === null ||
+        Array.isArray(env.partitions))
       throw new AutonomousError("FileAutonomousStore: state file shape refused (fail closed)");
+    // Strict envelope schema (phone audit): unknown fields are
+    // unauthenticated (signature covers only {v, partitions}).
+    const envStrict = strictKeys(env,
+      ["v","partitions","signerPublicKeyHex","signatureHex"],
+      "FileAutonomousStore state envelope");
+    if (envStrict) throw new AutonomousError(`FileAutonomousStore: ${envStrict} (fail closed)`);
+    const hasSigner = env.signerPublicKeyHex !== undefined;
+    const hasSig = env.signatureHex !== undefined;
+    if (hasSigner !== hasSig)
+      throw new AutonomousError("FileAutonomousStore: half-signed state envelope refused (fail closed)");
+    if (hasSigner && (!isHex64(env.signerPublicKeyHex) || !isHex128(env.signatureHex)))
+      throw new AutonomousError("FileAutonomousStore: state envelope signerPublicKeyHex must be hex64 and signatureHex must be hex128");
+    // Unsigned/legacy partition shape: each entry must be a strict
+    // {v:1, counter, state} record with counter bound to state.counter,
+    // even when no signature can be checked (host-trust mode). Deep
+    // ledger validation still runs in deserializeLedger at gateway sync.
+    for (const [key, entry] of Object.entries(env.partitions)) {
+      const entryStrict = strictKeys(entry, ["v","counter","state"],
+        "FileAutonomousStore partition");
+      const e = entry as StoredAutonomousState;
+      if (entryStrict || e.v !== 1 || !Number.isSafeInteger(e.counter) ||
+          e.counter < 0 || !e.state || typeof e.state !== "object" ||
+          Array.isArray(e.state) || e.state.counter !== e.counter)
+        throw new AutonomousError(
+          `FileAutonomousStore: stored partition ${key.slice(0, 8)} shape refused (fail closed)`);
+    }
     if (this.#statePublicKeyHex) {
       if (env.signerPublicKeyHex !== this.#statePublicKeyHex || !isHex128(env.signatureHex) ||
           !verifyDoc(this.#statePublicKeyHex, AUTO_DOMAINS.storeState,
@@ -1213,16 +1237,19 @@ export class FileAutonomousStore implements AutonomousStateStore {
     }
     const tmp = `${this.#path}.tmp-${process.pid}-${randomUUID()}`;
     const body = JSON.stringify(envelope);
-    writeFileSync(tmp, body);
-    // Re-check lock ownership immediately before the atomic rename to
-    // shrink the check-then-rename race window.
+    // fsync tmp bytes before rename + directory after (phone audit):
+    // rename alone does not survive power loss.
+    writeTmpFileFsync(tmp, body);
+    // Re-check lock ownership + loadedRaw CAS immediately before the
+    // atomic rename to shrink the check-then-rename race window.
     let heldNow = "";
     try { heldNow = readFileSync(`${this.#path}.lock`, "utf8"); } catch { heldNow = ""; }
-    if (heldNow !== lock.token) {
+    if (heldNow !== lock.token || this.#rawStateFile() !== loadedRaw) {
       try { unlinkSync(tmp); } catch { /* best effort */ }
-      throw new AutonomousError("FileAutonomousStore: lock lost before commit rename; commit aborted");
+      throw new AutonomousError("FileAutonomousStore: lock lost or state changed before commit rename; commit aborted");
     }
     renameSync(tmp, this.#path);
+    fsyncParentDir(this.#path);
     // Post-rename verify: if another writer renamed over us in the
     // remaining race window, our commit is NOT durable. Throw so the
     // caller fails closed (no execution token is handed out on a lost
@@ -1614,7 +1641,11 @@ export class AutonomousGateway {
    * continue from receiptCheckpoint.receiptCount. */
   get receipts(): AutoReceipt[] {
     this.#syncRead();
-    return Object.freeze(this.#ledger.receipts.map((r) => Object.freeze({ ...r }))) as AutoReceipt[];
+    // Deep-frozen clones (not shallow {...r} copies): nested fields
+    // cannot be mutated through the returned receipts, and freezing
+    // never touches the live ledger objects.
+    return Object.freeze(this.#ledger.receipts.map(
+      (r) => deepFreeze(structuredClone(r)))) as AutoReceipt[];
   }
   /** Pruning checkpoint the retained receipts chain from. */
   get receiptCheckpoint(): ReceiptCheckpoint {

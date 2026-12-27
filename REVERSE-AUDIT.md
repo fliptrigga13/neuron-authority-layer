@@ -189,4 +189,31 @@ assumed. 240/240 tests x3 offline.
 
 ## Gemini deepFreeze follow-up (v0.7.2)
 
-Proven gap: deepFreeze used Object.keys, so symbol-keyed and non-enumerable children stayed mutable; already-frozen parents shielded mutable children. Fix: Reflect.ownKeys traversal with data-descriptor reads, cycle-safe seen set, accessor refusal without getter invocation. Plain-data fence: non-plain/internal-slot/function values refused atomically after preflight; proxy inputs are out of scope (traps undetectable in JS), built-in callers pass non-proxy plain data. Regression pinned in test/gemini-audit.test.ts. 241/241 tests x3 offline.
+Proven gap: deepFreeze used Object.keys, so symbol-keyed and non-enumerable children stayed mutable; already-frozen parents shielded mutable children. Fix: Reflect.ownKeys traversal with data-descriptor reads, cycle-safe seen set, accessor refusal without getter invocation. Plain-data fence: non-plain/internal-slot/function values refused atomically after preflight; proxy inputs are out of scope (traps undetectable in JS), built-in callers pass non-proxy plain data. Regression pinned in test/gemini-audit.test.ts. 241/241 tests x3 offline at v0.7.2.
+
+## Gemini phone-audit follow-up + reverse audit of the fixes (v0.7.3)
+
+Phone audit fixes: strict-JSON unsafe-integer/-0/DEL/__proto__ refusal
+with sticky-regex scanning, FileAuthorityStore lock/CAS parity,
+strict/half-signed envelope and legacy-shape refusal in both stores,
+fsync durability, fail-closed helper getters, wider offline guard,
+CI byte-equality pin.
+
+A dedicated reverse-audit node then attacked those fixes in three
+passes and found, before any push: (1) the phone build's deepFreeze
+had regressed the v0.7.2 public fix (Object.keys only: symbol and
+non-enumerable children stayed mutable, accessors silently skipped,
+Map/Date/function accepted, deep graphs stack-overflowed) — public
+implementation and regression restored; (2) offline-guard bypasses:
+spawn shell:true ran arbitrary shell, fake/comment NODE_OPTIONS
+containing the guard substring left children unguarded, --import-loaded
+children inherited no guard, dns.Resolver queried unblocked — guard
+now forces itself into re-spawned node children, refuses shell and
+--inspect, blocks Resolver prototypes, server listen, and workers;
+(3) an existing-but-empty state file silently reset unsigned stores,
+strictKeys missed symbol/hidden fields, and strict-JSON intake had no
+node bound — all refused/bounded now. The phone tree also was not a
+superset of the public tree (public README, README-yard.md, .gitignore,
+Gemini audit sections, and the deepFreeze regression were missing);
+restored, so this tree is a strict superset of v0.7.2 plus the phone
+fixes. 260/260 tests x3 offline, demo exit 0.

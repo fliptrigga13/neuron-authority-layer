@@ -730,10 +730,15 @@ export class ApprovalGate {
   get keyProblem(): string | null {
     return this.#checkerKeyProblem ?? this.#sessionKeyProblem;
   }
+  /** Retained receipts, deep-frozen. FAIL CLOSED (phone audit): a
+   * corrupt/unreadable store THROWS instead of returning [] — an empty
+   * default silently presents a wiped log as a fresh gate. */
   get receipts(): ApprovalReceipt[] {
     try {
       return Object.freeze(this.#store.snapshot(this.#policy.policyHash).receipts.map((r) => deepFreeze(r))) as ApprovalReceipt[];
-    } catch { return Object.freeze([]) as unknown as ApprovalReceipt[]; }
+    } catch (e) {
+      throw new Error(`gate receipts unavailable (store refused; fail closed): ${errorText(e)}`);
+    }
   }
   get paused(): boolean {
     if (this.#policy.doc.paused === true) return true;
@@ -1041,6 +1046,10 @@ export class ApprovalGate {
       globalPeriodLimit: this.#policy.doc.globalPeriodLimit ?? null,
     });
   }
+  /** Allowance commitment for certificate issuance. FAIL CLOSED
+   * (phone audit): a corrupt/unreadable store THROWS instead of
+   * returning the zero hash — a zero default would mint certificates
+   * bound to a fabricated empty allowance. */
   allowanceHashFor(action: string): string {
     try {
       const s = this.#store.snapshot(this.#policy.policyHash);
@@ -1048,11 +1057,19 @@ export class ApprovalGate {
       return this.allowanceHash(s, action, Math.max(
         Number.isSafeInteger(raw) ? raw : 0, s.highWaterMs,
         s.recoveryFloorMs || 0));
-    } catch { return "0".repeat(64); }
+    } catch (e) {
+      throw new Error(`gate allowanceHashFor unavailable (store refused; fail closed): ${errorText(e)}`);
+    }
   }
-  /** Spend events snapshot for bundle export (read-only). */
+  /** Spend events snapshot for bundle export (read-only). FAIL CLOSED
+   * (phone audit): a corrupt/unreadable store THROWS instead of
+   * returning [] — an empty default under-reports spend to the
+   * autonomous combined-cap accounting that consumes this. */
   spendEventsSnapshot(): SpendEvent[] {
-    try { return this.#store.snapshot(this.#policy.policyHash).spendEvents; } catch { return []; }
+    try { return this.#store.snapshot(this.#policy.policyHash).spendEvents; }
+    catch (e) {
+      throw new Error(`gate spendEventsSnapshot unavailable (store refused; fail closed): ${errorText(e)}`);
+    }
   }
   /** Pre-decision state export for bundle construction. Call BEFORE evaluate;
    * the signed receipt stateHash binds whatever prior state is claimed. */
