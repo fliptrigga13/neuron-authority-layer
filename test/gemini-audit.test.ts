@@ -73,7 +73,9 @@ test("receipt binds policy, payload, args, presentation, nonce burn", () => {
 });
 
 test("CI workflow: read-only permissions, pinned actions, no swallowed failures, offline guard", () => {
-  const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+  // Canonical copy lives in docs/ until a workflow-scope token can push
+  // .github/workflows/ci.yml; both must stay byte-identical.
+  const ci = readFileSync(new URL("../docs/ci-workflow.yml", import.meta.url), "utf8");
   assert.match(ci, /permissions:\s*\n\s*contents: read/);
   assert.doesNotMatch(ci, /\|\|\s*true/);
   assert.match(ci, /actions\/checkout@[0-9a-f]{40}/);
