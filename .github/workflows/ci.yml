@@ -1,12 +1,13 @@
+# Copy this file to .github/workflows/ci.yml to enable CI.
+# It lives in docs/ because the token used to push this repo lacks
+# the `workflow` scope required to create workflow files.
 name: ci
 on:
   push:
+    branches: [main]
   pull_request:
 permissions:
   contents: read
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-24.04
