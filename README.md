@@ -1,3 +1,32 @@
+# Neuron Authority Layer
+
+Plain version. Thirty seconds.
+
+An AI agent wants to act. This layer checks first. A human signs the policy and the budget once. Inside that budget, the machine runs alone. Outside it, the action stops and waits for a named human to approve the exact action. Every verdict leaves a signed receipt that anyone can check later.
+
+What is proven today, in the yard only:
+
+1. 289 tests pass, three identical runs, clean clone checked.
+2. An outside Gemini audit closed at zero proven breaks on v0.7.7.
+3. One demo anchor pin is live on Solana devnet, finalized, test cluster, no value.
+4. The gateway approver flow runs local only. Tier 3 actions have no auto path at any budget.
+
+What is not proven, said plain:
+
+No Neuron integration yet. No mainnet. No money movement. No production claim. No person protection claim. GitHub Actions has not run green. The account billing lock blocks it, zero dollars owed, support ticket open. Local proof only until that clears.
+
+Run it:
+
+npm test
+node scripts/approver-demo.ts
+node src/cli.ts
+
+Next real step: one live pilot with a runtime partner. Written terms first. Then plugin hooks, receipt posting, allowance read access, approver channel, testnet endpoint.
+
+Full detail, threat model, and audit history sit below this section, unchanged.
+
+---
+
 # Neuron Authority Layer (unofficial yard prototype)
 
 A synthetic yard implementation of a custom signed-policy authority
