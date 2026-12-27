@@ -11,9 +11,11 @@ mainnet, no money movement, no formal proof, no production or
 person-protection claim. It compiles to no Cedar, UCAN, or Biscuit
 target. One live-chain surface exists: hash-and-counters anchor pins can be
 published to Solana **devnet** (test cluster, no value) via the Memo
-program; see `docs/solana-devnet-anchor.md`. No live devnet anchor
-transaction has landed yet: the ephemeral payer still needs one
-faucet funding (public RPC airdrop closed Dec 2026). "Proof-Carrying Authority Compiler" is a research name
+program; see `docs/solana-devnet-anchor.md`. One synthetic demo
+anchor pin is live on devnet, finalized slot 537593717:
+https://explorer.solana.com/tx/vxPwBXCFVHWc6xdkrf63v42qn9xyCFUdPTJu7Ne2S7zvsTXKYPrj4NxoJkXJdh4UEebPnBA79445fyKWXNaLcgW?cluster=devnet
+(demo pin proof: `docs/devnet-anchor-proof.json`; devnet data can
+be reset, no economic security claim). "Proof-Carrying Authority Compiler" is a research name
 for the direction, not a shipped compiler.
 
 ## What it does

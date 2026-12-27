@@ -68,7 +68,10 @@ legacy transaction built and Ed25519-signed locally).
 ## Status
 
 Yard prototype. No Neuron affiliation or integration, no mainnet,
-no money, no production claim. Live devnet anchor transaction has
-NOT landed yet: pending one faucet funding of the ephemeral payer.
-Until a signature is published here, claim only that the code can
-build, submit, and wire-verify a devnet anchor.
+no money, no production claim. One synthetic demo anchor pin landed
+on devnet 2026-12-27, finalized slot 537593717, payer
+`HqH9P6oM6Xwc2oXCZJZuy8wqBY8wPSVijaTfH7zwSzxv`:
+https://explorer.solana.com/tx/vxPwBXCFVHWc6xdkrf63v42qn9xyCFUdPTJu7Ne2S7zvsTXKYPrj4NxoJkXJdh4UEebPnBA79445fyKWXNaLcgW?cluster=devnet
+Pin proof (checker public key + signed pin, no private material):
+`docs/devnet-anchor-proof.json`. It is a demo pin over synthetic
+hashes, not a production receipt log; claim exactly that.
