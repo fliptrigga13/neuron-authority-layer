@@ -41,13 +41,13 @@ for the direction, not a shipped compiler.
 Node 22+, zero dependencies, TypeScript via native type stripping.
 
 ```sh
-npm test          # 91 builder tests
+npm test          # 94 builder tests
 node src/cli.ts   # synthetic end-to-end demo
 ```
 
 ## Proof state
 
-91 builder tests pass, including regressions for three swarm rounds of
+94 builder tests pass, including regressions for three swarm rounds of
 adversarial breaks and reverse-audit fixes. Three identical runs.
 That is determinism evidence on synthetic cases, not battle proof,
 not independent verification of this final build, and not a security

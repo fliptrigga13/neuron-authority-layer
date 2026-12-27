@@ -6,8 +6,9 @@ import { DOMAINS, generateTestKey, signed } from "../src/keys.ts";
 import { compilePolicyUpdate, type PolicyDoc } from "../src/policy.ts";
 import { chainHashOf, mintCapability, type CapabilityDoc } from "../src/capability.ts";
 import {
-  ApprovalGate, approvalRenderingFor, approvalTokenFor, presenterProofFor,
-  signAdmin, signSuccessorReset, type Proposal,
+  ApprovalGate, approvalRenderingFor, approvalTokenFor, CLOCK_FLOOR_WARNING_ACK,
+  presenterProofFor, signAdmin, signClockFloorCoSignature, signSuccessorReset,
+  type Proposal,
 } from "../src/gate.ts";
 import { makeHeadPin, PLAINTEXT_AUDIT_WARNING } from "../src/neuron.ts";
 import { makeBundle, verifyApprovalLog, verifyBundle } from "../src/verify.ts";
@@ -313,12 +314,19 @@ test("state bounds: spend/nonce pruning with safe retention; call ids retained; 
   const r1 = gate.evaluate(f.pay("500000"), { capabilityChain: f.chain });
   assert.equal(r1.verdict, "allow"); payloads.push(r1.auditPayload);
   now = EVAL + 2 * 86_400_000; // beyond period window + nonce retention
-  // Pruning retention is floor-bounded (M1): nothing prunes until the
-  // issuer checkpoints the clock sane through now, advancing the floor.
+  // Pruning retention is floor-bounded (M1): nothing prunes until a
+  // dual-signed checkpoint (issuer + approver, warning ack; RA pass3
+  // N1) attests the clock sane through now, advancing the floor.
   const checkpoint = signAdmin(f.issuer, { v: 1, action: "clock_checkpoint",
     target: String(now), policyHash: f.policy.policyHash, nonce: "ckpt-1",
+    issuedAt: now - 1000, expiresAt: now + 300_000,
+    warningAck: CLOCK_FLOOR_WARNING_ACK });
+  const checkpointCo = signClockFloorCoSignature(f.approver, { v: 1,
+    action: "clock_checkpoint_cosign", approver: "Lauren",
+    policyHash: f.policy.policyHash, target: String(now), adminNonce: "ckpt-1",
+    warningAck: CLOCK_FLOOR_WARNING_ACK,
     issuedAt: now - 1000, expiresAt: now + 300_000 });
-  assert.equal(gate.checkpointClock(now, checkpoint).ok, true);
+  assert.equal(gate.checkpointClock(now, checkpoint, checkpointCo).ok, true);
   // Policy/capability expired by then; use a fresh read-shaped halt to
   // trigger pruning inside a decision transaction.
   const r2 = gate.evaluate(f.read(), { capabilityChain: f.chain });

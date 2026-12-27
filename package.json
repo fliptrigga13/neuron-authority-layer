@@ -4,11 +4,11 @@
     "node": ">=22"
   },
   "name": "neuron-authority-checker-yard",
-  "license": "MIT",
   "scripts": {
     "demo": "node src/cli.ts",
-    "test": "node --test test/gate.test.ts test/policy-capability.test.ts test/receipts-verify.test.ts test/round2-regressions.test.ts test/round3-regressions.test.ts test/final-regressions.test.ts test/pass2-regressions.test.ts"
+    "test": "node --test test/gate.test.ts test/policy-capability.test.ts test/receipts-verify.test.ts test/round2-regressions.test.ts test/round3-regressions.test.ts test/final-regressions.test.ts test/pass2-regressions.test.ts test/pass3-regressions.test.ts"
   },
   "type": "module",
-  "version": "0.6.0-final-yard"
+  "version": "0.6.1-final-yard",
+  "license": "MIT"
 }

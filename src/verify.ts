@@ -5,7 +5,7 @@ import { APPROVAL_RECEIPT_KEYS, PLAINTEXT_AUDIT_WARNING, makeHeadPin, receiptLea
 import { compilePolicy, matchForbid, type CompiledPolicy, type PolicyDoc } from "./policy.ts";
 import { capabilityCovers, verifyCapabilityChain, type CapabilityDoc } from "./capability.ts";
 import { checkEvidence, evidenceHashOf, type EvidenceCommitment } from "./evidence.ts";
-import { actionHashOf, approvalRenderingFor, ApprovalGate, burnHashOf, presentationHashOf,
+import { actionHashOf, approvalRenderingFor, ApprovalGate, burnHashOf, CLOCK_FLOOR_WARNING_ACK, presentationHashOf,
   saltedCommitmentOf, spendCommitmentOf, stateHashOf, stateHashOfCommitments, type ActionCertificate,
   type AdminDoc, type ApprovalTokenDoc, type GateResult, type PresenterProofDoc,
   type Proposal } from "./gate.ts";
@@ -272,7 +272,7 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
         if (envProblem) problems.push(envProblem);
         else {
           const doc = env.doc;
-          const docStrict = strictKeys(doc, ["v","action","target","policyHash","nonce","issuedAt","expiresAt"],
+          const docStrict = strictKeys(doc, ["v","action","target","policyHash","nonce","issuedAt","expiresAt","warningAck"],
             `receipt ${i} clockRecovery doc`);
           if (docStrict) problems.push(docStrict);
           else if (doc.v !== 1 || doc.action !== "clock_recovery" || doc.policyHash !== policy.policyHash ||
@@ -281,6 +281,7 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
               typeof doc.target !== "string" || !/^(0|[1-9][0-9]*)$/.test(doc.target) ||
               !Number.isSafeInteger(Number(doc.target)) ||
               !Number.isSafeInteger(doc.issuedAt) || !Number.isSafeInteger(doc.expiresAt) ||
+              (doc.warningAck !== undefined && doc.warningAck !== CLOCK_FLOOR_WARNING_ACK) ||
               doc.expiresAt - doc.issuedAt > policy.doc.approvalMaxAgeMs)
             problems.push(`receipt ${i}: clockRecovery does not verify as an issuer clock_recovery doc for this policy`);
           else {

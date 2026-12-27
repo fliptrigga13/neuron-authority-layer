@@ -23,12 +23,13 @@ build after those passes. Synthetic cases only.
 - Hostile inputs could throw through the gate. Fixed: one safe
   error-text path, descriptor-safe canonical JSON, bounded intake,
   plugin/store/clock faults halt or return not-ok.
+- Pass 3 N1/N2: issuer-only clock checkpoint at poisoned time could floor logical time; WYSIWYS rendering truncation could cut payload hash. Fixed: dual issuer+approver co-signature with explicit floor and warning ack, never automated from host clock; rendering hard-capped with payload hash line before truncatable args.
 - Claims outran evidence. Fixed: name fences, assumptions inventory,
   allowed/not-allowed claim wording in README-yard.md.
 
 ## Proof after fixes
 
-91 builder tests pass in three identical runs; synthetic demo exits 0;
+94 builder tests pass in three identical runs; synthetic demo exits 0;
 hash-only log verifies against pins; truncation and no-pin fail.
 Three identical runs prove determinism on synthetic cases, not
 battle proof.

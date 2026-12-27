@@ -114,8 +114,12 @@ export function approvalRenderingFor(input: {
   const evidence = input.evidence ?? [];
   const lines = [
     `Approve Tier ${input.tier} action`,
-    `Approver: ${input.approver ?? "(unspecified — do not sign a rendering that does not name you)"}`,
-    `Policy hash: ${input.policyHash ?? input.policy?.policyHash ?? "(unspecified — do not sign)"}`,
+    `Approver: ${input.approver !== undefined ? boundedDisplay(input.approver) : "(unspecified — do not sign a rendering that does not name you)"}`,
+    `Policy hash: ${boundedDisplay(input.policyHash ?? input.policy?.policyHash ?? "(unspecified — do not sign)")}`,
+    // Payload hash near the top, before every truncatable line, so the
+    // 6000-char hard cap can never cut it off (RA pass3 N2: truncation
+    // previously removed the final Payload hash line entirely).
+    `Payload hash: ${actionHashOf(p)}`,
     `Tool: ${boundedDisplay(p.tool)}`,
     `Action: ${boundedDisplay(p.action)}`,
     `Effect: ${p.effect}`,
@@ -136,15 +140,22 @@ export function approvalRenderingFor(input: {
     `Capability chain hash: ${input.capabilityChainHash ?? "(none presented)"}` +
       (input.capabilityTierCeiling !== undefined
         ? ` (leaf tier ceiling ${input.capabilityTierCeiling})` : ""),
-    ...argLines,
     `Args hash (full args): ${argsHash}`,
     `Expires: ${new Date(input.expiresAt).toISOString()}`,
-    `Payload hash: ${actionHashOf(p)}`,
+    // Arg lines last: they are the only truncatable part. Every
+    // critical line (payload hash, args hash, expiry) precedes them.
+    ...argLines,
   ];
   const text = lines.join("\n");
-  return text.length <= 6000 ? text
-    : `${text.slice(0, 5900)}\n[rendering truncated at 6000 chars; full rendering hash ${hashJson({ rendering: text })}]`;
+  if (text.length <= MAX_RENDERING_CHARS) return text;
+  // Hard cap INCLUDING the truncation suffix (RA pass3 N2: slicing to
+  // 5900 then appending a ~122-char suffix produced 6022 chars).
+  const suffix = `\n[rendering truncated to ${MAX_RENDERING_CHARS} chars; full rendering hash ${hashJson({ rendering: text })}]`;
+  return text.slice(0, MAX_RENDERING_CHARS - suffix.length) + suffix;
 }
+/** WYSIWYS rendering hard cap, suffix included. Payload hash line is
+ * always present (it precedes all truncatable arg lines). */
+export const MAX_RENDERING_CHARS = 6000;
 const GENESIS_RENDER = "0".repeat(64);
 
 export interface ActionCertificate {
@@ -168,13 +179,42 @@ export interface AdminDoc {
   action: "pause" | "unpause" | "revoke_capability" | "revoke_approver" | "clock_recovery" | "prune_receipts" | "clock_checkpoint";
   /** revoke_*: id/name. clock_recovery: new high-water ms as decimal
    * string (issuer only). clock_checkpoint: recovery-floor ms as decimal
-   * string (issuer only; attests the clock was sane through that time,
-   * advancing the floor that bounds pruning retention and recovery).
+   * string (issuer + approver co-signature, see below; attests the clock
+   * was sane through that explicit time, advancing the floor that bounds
+   * pruning retention and recovery).
    * prune_receipts: head hash to prune through
    * (issuer only; host must archive checkpoint pin + state first). */
   target: string | null; policyHash: string; nonce: string; issuedAt: number; expiresAt: number;
+  /** Required exact warning acknowledgement on clock_checkpoint, and on
+   * clock_recovery when the target advances the floor beyond
+   * floor + maxFutureSkewMs. Refused on every other action. */
+  warningAck?: string;
 }
 export function signAdmin(key: KeyPair, doc: AdminDoc): Signed<AdminDoc> {
+  return signed(key, DOMAINS.admin, snapshotFreeze(doc));
+}
+/** Exact acknowledgement both floor-advance signers must sign (RA
+ * pass3 N1). A checkpoint signed from a poisoned host clock permanently
+ * floors logical time, prunes spend, refills period caps, and blocks
+ * recovery below the floor; the ack forces that consequence and the
+ * independent-time-source duty into the signed bytes. */
+export const CLOCK_FLOOR_WARNING_ACK =
+  "WARNING ACK: this advances the recovery floor to the explicit target time in this document. " +
+  "Flooring logical time is permanent in this store: it can prune spend/nonce records, refill " +
+  "period caps, and block clock recovery below the floor. The target was verified against an " +
+  "independent time source, not the host clock alone, and this was not automated from the host clock.";
+/** Approver co-signature for a floor advance. clock_checkpoint ALWAYS
+ * requires it (issuer-only / automated host-clock checkpointing is
+ * refused); clock_recovery requires it when the target advances the
+ * floor beyond floor + maxFutureSkewMs, so recovery cannot be used as
+ * a checkpoint substitute at a poisoned time. Binds the explicit floor
+ * target, the issuer admin nonce, and the warning ack. */
+export interface ClockFloorCoSignDoc {
+  v: 1; action: "clock_checkpoint_cosign" | "clock_recovery_cosign";
+  approver: string; policyHash: string; target: string; adminNonce: string;
+  warningAck: string; issuedAt: number; expiresAt: number;
+}
+export function signClockFloorCoSignature(key: KeyPair, doc: ClockFloorCoSignDoc): Signed<ClockFloorCoSignDoc> {
   return signed(key, DOMAINS.admin, snapshotFreeze(doc));
 }
 
@@ -723,14 +763,23 @@ export class ApprovalGate {
    * purpose is repairing a poisoned high-water mark; it is issuer-only,
    * nonce-burned, and signalled in the next receipt.
    * L4: a runtime-revoked approver loses admin authority too (checked
-   * inside the transaction against live state). */
-  private admin(env: Signed<AdminDoc>, action: AdminDoc["action"], target: string | null): { ok: boolean; reason: string } {
+   * inside the transaction against live state).
+   * N1 (RA pass3): advancing the recovery floor is the dangerous step.
+   * clock_checkpoint always requires a named-approver co-signature over
+   * the explicit floor target + CLOCK_FLOOR_WARNING_ACK; an issuer-only
+   * checkpoint (the automated host-clock path) is refused, so a
+   * checkpoint signed during clock poison cannot floor logical time,
+   * prune spend, refill caps, or block recovery. clock_recovery
+   * requires the same dual signature when its target advances the
+   * floor beyond floor + maxFutureSkewMs. */
+  private admin(env: Signed<AdminDoc>, action: AdminDoc["action"], target: string | null,
+    coSignature?: Signed<ClockFloorCoSignDoc>): { ok: boolean; reason: string } {
     try {
       const snap = snapshotFreeze(env);
       const problem = signedEnvelopeProblem(snap, DOMAINS.admin, "admin doc");
       if (problem) return { ok: false, reason: problem };
       const doc = snap.doc;
-      const strict = strictKeys(doc, ["v","action","target","policyHash","nonce","issuedAt","expiresAt"], "admin doc");
+      const strict = strictKeys(doc, ["v","action","target","policyHash","nonce","issuedAt","expiresAt","warningAck"], "admin doc");
       if (strict) return { ok: false, reason: strict };
       if (doc.v !== 1 || doc.action !== action || doc.target !== target) return { ok: false, reason: "admin doc action/target mismatch" };
       if (doc.policyHash !== this.#policy.policyHash) return { ok: false, reason: "admin doc policy mismatch" };
@@ -761,7 +810,40 @@ export class ApprovalGate {
         if (target === null || !/^(0|[1-9][0-9]*)$/.test(target) ||
             !Number.isSafeInteger(Number(target)) || Number(target) < this.#policy.doc.issuedAt ||
             Number(target) > rawNow)
-          return { ok: false, reason: "clock_checkpoint target must be a safe-integer ms time at/after policy issuance and not ahead of the raw clock (issuer attests the clock was sane through that time)" };
+          return { ok: false, reason: "clock_checkpoint target must be a safe-integer ms time at/after policy issuance and not ahead of the raw clock (signers attest the clock was sane through that explicit time)" };
+        if (doc.warningAck !== CLOCK_FLOOR_WARNING_ACK)
+          return { ok: false, reason: "clock_checkpoint requires the exact CLOCK_FLOOR_WARNING_ACK in the issuer doc (explicit floor value + permanent-floor warning acknowledgement); automated host-clock checkpointing is refused" };
+      }
+      if (doc.warningAck !== undefined && action !== "clock_checkpoint" && action !== "clock_recovery")
+        return { ok: false, reason: "warningAck is only valid on clock_checkpoint / clock_recovery admin docs" };
+      if (doc.warningAck !== undefined && doc.warningAck !== CLOCK_FLOOR_WARNING_ACK)
+        return { ok: false, reason: "warningAck does not match CLOCK_FLOOR_WARNING_ACK exactly" };
+      // Approver co-signature (structure/signature here; runtime
+      // revocation + window-at-decision-time inside the transaction).
+      let coSigner: { name: string; issuedAt: number; expiresAt: number } | null = null;
+      if (coSignature !== undefined) {
+        if (action !== "clock_checkpoint" && action !== "clock_recovery")
+          return { ok: false, reason: "co-signature is only valid for clock_checkpoint / clock_recovery" };
+        const coSnap = snapshotFreeze(coSignature);
+        const coProblem = signedEnvelopeProblem(coSnap, DOMAINS.admin, "clock floor co-signature");
+        if (coProblem) return { ok: false, reason: coProblem };
+        const co = coSnap.doc;
+        const coStrict = strictKeys(co, ["v","action","approver","policyHash","target","adminNonce",
+          "warningAck","issuedAt","expiresAt"], "clock floor co-signature doc");
+        if (coStrict) return { ok: false, reason: coStrict };
+        const named = typeof co.approver === "string"
+          ? this.#policy.approversByName.get(co.approver) : undefined;
+        if (co.v !== 1 || co.action !== `${action}_cosign` ||
+            co.policyHash !== this.#policy.policyHash || co.target !== target ||
+            co.adminNonce !== doc.nonce || co.warningAck !== CLOCK_FLOOR_WARNING_ACK ||
+            !named || named.revoked || named.publicKeyHex !== coSnap.publicKeyHex ||
+            coSnap.publicKeyHex === this.#policy.issuerPublicKeyHex ||
+            !Number.isSafeInteger(co.issuedAt) || !Number.isSafeInteger(co.expiresAt) ||
+            co.expiresAt <= co.issuedAt ||
+            co.expiresAt - co.issuedAt > this.#policy.doc.approvalMaxAgeMs ||
+            !verifyDoc(named.publicKeyHex, DOMAINS.admin, co, coSnap.signatureHex))
+          return { ok: false, reason: "clock floor co-signature does not verify as a named non-revoked approver (distinct from issuer) signing the explicit floor target, issuer nonce, and warning ack for this policy" };
+        coSigner = { name: named.name, issuedAt: co.issuedAt, expiresAt: co.expiresAt };
       }
       // Pre-revoke of a nonexistent approver is refused (RA pass2
       // residual): a typo'd revoke must not silently succeed while the
@@ -787,6 +869,21 @@ export class ApprovalGate {
           return { ok: false, reason: `clock_recovery target ${target} is below the recovery floor ${floor}; recovery cannot rewind past the floor (pruned records could otherwise revive)` };
         if (action === "clock_checkpoint" && Number(target) <= floor)
           return { ok: false, reason: `clock_checkpoint target ${target} does not advance the recovery floor ${floor}` };
+        // N1 floor-advance fence. lastCommitted is the high-water mark
+        // (ratchet commits can poison it, so it is NOT the bound anchor;
+        // the floor is). Checkpoint: dual signature always. Recovery:
+        // dual signature when advancing the floor beyond one skew step.
+        if (action === "clock_checkpoint" && !coSigner)
+          return { ok: false, reason: `clock_checkpoint advancing the recovery floor ${floor} to ${target} requires a dual issuer+approver co-signature with the explicit floor value and warning ack; issuer-only/automated host-clock checkpoint refused (a checkpoint signed during clock poison must not floor logical time, prune spend, refill caps, or block recovery)` };
+        if (action === "clock_recovery" && Number(target) > floor + this.#maxFutureSkewMs &&
+            (doc.warningAck !== CLOCK_FLOOR_WARNING_ACK || !coSigner))
+          return { ok: false, reason: `clock_recovery target ${target} advances the recovery floor ${floor} by more than maxFutureSkewMs (${this.#maxFutureSkewMs}); that requires the warning ack plus a dual issuer+approver co-signature (recovery must not be a checkpoint substitute at a poisoned time)` };
+        if (coSigner) {
+          if (state.revokedApprovers.includes(coSigner.name))
+            return { ok: false, reason: `co-signing approver ${coSigner.name} is runtime-revoked and cannot co-sign a floor advance` };
+          if (coSigner.issuedAt > decisionNow || decisionNow > coSigner.expiresAt)
+            return { ok: false, reason: "clock floor co-signature expired/future at decision time" };
+        }
         if (action === "prune_receipts") {
           const idx = state.receipts.findIndex((r) => receiptLeaf(r).toString("hex") === target);
           if (idx < 0) return { ok: false, reason: "prune_receipts head hash not in retained receipts (nothing pruned)" };
@@ -828,22 +925,32 @@ export class ApprovalGate {
   revokeApprover(name: string, env: Signed<AdminDoc>) { return this.admin(env, "revoke_approver", name); }
   /** Issuer-signed clock recovery: set the high-water mark to targetMs
    * and raise the recovery floor to it. Target below the floor is
-   * refused. Pruning retention is bounded by the floor (records a
+   * refused. A target advancing the floor by more than maxFutureSkewMs
+   * additionally requires the warning ack in the issuer doc plus an
+   * approver co-signature (coSignature) over the explicit target, so
+   * recovery cannot floor a poisoned time on the issuer signature
+   * alone. Pruning retention is bounded by the floor (records a
    * recovery could make live again are never pruned; admin nonces are
    * retained for the policy lifetime), spend events at poisoned future
    * times still count in windows (no upper bound), and caps are
    * computed at monotonic logical time max(now, highWater, floor) —
    * so a stepwise clock ratchet + pruning + recovery cannot refill
-   * caps or resurrect burned nonces (RA pass2 M1). */
-  recoverClock(targetMs: number, env: Signed<AdminDoc>) {
-    return this.admin(env, "clock_recovery", String(targetMs));
+   * caps or resurrect burned nonces (RA pass2 M1, pass3 N1). */
+  recoverClock(targetMs: number, env: Signed<AdminDoc>,
+    coSignature?: Signed<ClockFloorCoSignDoc>) {
+    return this.admin(env, "clock_recovery", String(targetMs), coSignature);
   }
-  /** Issuer-signed clock checkpoint: attest the clock was sane through
-   * targetMs, advancing the recovery floor. Only then may pruning
+  /** Dual-signed clock checkpoint: issuer doc (with the exact
+   * CLOCK_FLOOR_WARNING_ACK) + named-approver co-signature, both over
+   * the explicit floor targetMs, attesting the clock was sane through
+   * that time against an independent time source. Issuer-only
+   * checkpointing — including any automation reading the host clock —
+   * is refused (RA pass3 N1). Only after a checkpoint may pruning
    * remove spend/nonce records that no recovery at/above the floor
-   * could make live again. */
-  checkpointClock(targetMs: number, env: Signed<AdminDoc>) {
-    return this.admin(env, "clock_checkpoint", String(targetMs));
+   * could make live again. Never automate this from the host clock. */
+  checkpointClock(targetMs: number, env: Signed<AdminDoc>,
+    coSignature?: Signed<ClockFloorCoSignDoc>) {
+    return this.admin(env, "clock_checkpoint", String(targetMs), coSignature);
   }
   /** Issuer-signed receipt pruning through a checkpoint head hash. Host
    * MUST first archive the checkpoint (exportCheckpoint: head pin +
@@ -868,8 +975,10 @@ export class ApprovalGate {
    *   so the doc is expired at every logical time >= floor.
    * - Admin nonces and call ids are NEVER time-pruned: retained for
    *   the policy lifetime and inherited by successors.
-   * The floor starts at policy issuance and advances only by issuer
-   * clock_checkpoint / clock_recovery. Until the issuer checkpoints,
+   * The floor starts at policy issuance and advances only by a
+   * dual-signed clock_checkpoint or a clock_recovery (dual-signed when
+   * it advances the floor by more than maxFutureSkewMs; N1). Until a
+   * dual checkpoint lands,
    * effectively nothing prunes — that is the safe bound, stated plain.
    * Pruned commitments are queued and signalled in the next receipt. */
   private pruneState(state: PolicyState, now: number): void {

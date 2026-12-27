@@ -1,7 +1,7 @@
 # Custom signed-policy authority checker — synthetic yard (final fix build)
 
-Synthetic yard build, 2026-12-26. No live chain, no money, no sends, no
-public push, no real secrets. TEST keys only, generated in-process and
+Synthetic yard build, 2026-12-26. No live chain, no money, no sends,
+no real secrets. TEST keys only, generated in-process and
 discarded.
 
 **Name fence.** "Proof-Carrying Authority Compiler" is a research name
@@ -15,8 +15,7 @@ integration exists).
 This build fixes reverse-audit pass 1 P0 items, verifier breaks L1-L7,
 and reverse-audit pass 2 seam breaks M1-M3 plus its residuals, on top of
 round 3 (B1-B18, K1-K9 regressions retained). See REVERSE-AUDIT.md for
-the fix map. It does not claim independent verification: reverse-audit
-pass 3 still has to attack it, and the gate/verifier share a decision
+the fix map, including reverse-audit pass 3 N1/N2 fixes. It does not claim independent verification: a further reverse audit must re-attack these fixes, and the gate/verifier share a decision
 core (consistency check, not independence).
 
 ## Architecture
@@ -99,7 +98,10 @@ gate allowed — and complete mediation is assumed, not proven (below).
   a real-world person-protection or Article-Zero-compliance claim.
   Exact tier/window/burn/call-rate rules are in "Decision spec" below.
 - **Approver WYSIWYS.** The approval token (v4) carries a canonical,
-  bounded-length (<= 6000 chars) human-readable rendering and its hash;
+  hard-capped (<= 6000 chars total, truncation suffix included)
+  human-readable rendering and its hash; the payload hash line sits
+  before every truncatable arg line, so truncation can never cut it
+  off (RA pass3 N2, regression-tested at max-size args);
   the approver signature covers both, and the gate recomputes the
   rendering from the exact proposal/presentation and refuses any
   mismatch (`approval_rendering`). The rendering names the approver and
@@ -167,8 +169,23 @@ gate allowed — and complete mediation is assumed, not proven (below).
   retention, below. Recovery is an issuer-signed `clock_recovery`
   admin doc setting the high-water mark and raising the recovery floor
   to the target; a target below the floor is refused; recovery is
-  signalled in the next receipt. Issuer `clock_checkpoint` attests the
-  clock was sane through a time and advances the floor. Caps, windows,
+  signalled in the next receipt. Advancing the floor is the dangerous
+  step (RA pass3 N1): `clock_checkpoint` always requires a dual
+  issuer + named-approver co-signature over the explicit floor target
+  plus the exact `CLOCK_FLOOR_WARNING_ACK` (permanent floor, possible
+  prune/refill, independent time source, not automated); an
+  issuer-only checkpoint — including any automation reading the host
+  clock — is refused, so a checkpoint signed during clock poison
+  cannot floor logical time, prune spend, refill caps, or block
+  recovery. A `clock_recovery` target advancing the floor by more
+  than `maxFutureSkewMs` requires the same dual signature + ack, so
+  recovery is not a checkpoint substitute at a poisoned time.
+  Regression-tested: stepwise ratchet +25h, issuer checkpoint at the
+  poisoned time refused, recovery to real time still works, period
+  cap does not refill. Residual, plain: dual signers who both trust a
+  poisoned host clock, or a deliberate issuer stepping recovery in
+  <= skew increments, can still floor time — issuer is root trust and
+  the independent-source duty is operational, not proven. Caps, windows,
   and expiry decide at monotonic logical time; spend events at
   poisoned future times still count in windows (no upper bound).
   Tradeoff: a gate idle longer than the skew bound needs a recovery doc
@@ -183,9 +200,11 @@ gate allowed — and complete mediation is assumed, not proven (below).
   `burnedAt + approvalMaxAgeMs < floor`; admin nonces and call ids are
   never time-pruned (policy-lifetime retention, inherited by
   successors). The floor starts at policy issuance and advances only by
-  issuer `clock_checkpoint`/`clock_recovery`, so until the issuer
-  checkpoints, effectively nothing prunes. Pruned commitments are
-  signalled in the next receipt so verifiers stay in sync. Receipts
+  a dual-signed `clock_checkpoint` or a `clock_recovery` (dual-signed
+  when it advances the floor by more than `maxFutureSkewMs`), so until
+  a dual checkpoint lands, effectively nothing prunes. Pruned
+  commitments are signalled in the next receipt so verifiers stay in
+  sync. Receipts
   prune only via issuer-signed `prune_receipts` through a checkpoint
   head hash; the host must first archive `exportCheckpoint()` (head pin
   + initial state incl. salt) and the pruned segment, and suffix logs
@@ -199,7 +218,7 @@ gate allowed — and complete mediation is assumed, not proven (below).
   refusal-receipt growth is at most ~1.6 MB per logical hour. Allow
   receipts (~1.6 KB) grow until issuer receipt pruning; allows are
   call-capped per action (Decision spec). Retained state is NOT
-  bounded by a constant: call ids, admin nonces, and (until issuer
+  bounded by a constant: call ids, admin nonces, and (until a dual
   checkpoint) spend/nonce records are retained for the policy lifetime
   and inherited. Measured state JSON is ~296 bytes per retained call
   (call + presenter nonce + spend event, hex64 agent ids) and evaluate
@@ -278,7 +297,7 @@ target; decision time is floored by the recovery floor.
 
 ```sh
 node src/cli.ts   # synthetic end-to-end demo
-npm test          # builder tests (91)
+npm test          # builder tests (94)
 ```
 
 Node 22+, TypeScript via native type stripping, zero dependencies.
@@ -314,7 +333,10 @@ Node 22+, TypeScript via native type stripping, zero dependencies.
    defines truth. Salt disclosure is audit-bundle disclosure.
 7. **Clock**: host clock, bounded by high-water mark + future-skew halt
    + floor-bounded pruning/recovery. A within-bound poison still shifts
-   decision time until recovery; recovery/checkpoint are issuer duties.
+   decision time until recovery. Checkpointing is a manual dual-signed
+   duty against an independent time source, never automated from the
+   host clock (issuer-only checkpointing is refused in code); dual
+   signers trusting a poisoned clock can still floor time.
 8. **Store**: atomicity/durability of the host store, single-host file
    lock (stale-steal race remains inspection-level), deletion = reset,
    multi-process = bring a real DB. Retention is policy-lifetime for
@@ -398,13 +420,19 @@ dictionary-check amounts/recipients, disclosed-payload bundle/log
 verification (shared decision core: consistency check, not independent
 verification), and construction-proven successor inheritance, signed
 reset, or signed fresh-start inside one store with genesis/claim/seal
-fencing. Clock ratchet plus pruning plus issuer recovery is
-regression-tested not to refill caps or resurrect burned admin nonces
-under floor-bounded retention and monotonic logical time. 91 builder
-tests pass, including regressions for rounds 1-3 breaks, reverse-audit
-pass 1 P0/L1-L7, and pass 2 M1-M3 plus residuals; pass 3 must re-attack
-before any stronger wording. No Neuron integration, no live chain, no
-money, no formal proof, no production or person-protection claim.
+fencing. Clock ratchet plus pruning plus issuer recovery, and ratchet
+plus an issuer checkpoint signed at the poisoned time (refused:
+checkpointing requires a dual issuer+approver co-signature with
+explicit floor value and warning ack, never automated from the host
+clock), are regression-tested not to refill caps or resurrect burned
+admin nonces under floor-bounded retention and monotonic logical
+time; the WYSIWYS rendering hard-caps at 6000 chars with the payload
+hash line always present. 94 builder tests pass, including
+regressions for rounds 1-3 breaks, reverse-audit pass 1 P0/L1-L7,
+pass 2 M1-M3 plus residuals, and pass 3 N1/N2; a further reverse
+audit must re-attack these fixes before any stronger wording. No
+Neuron integration, no live chain, no money, no formal proof, no
+production or person-protection claim.
 Complete mediation, registry honesty, key custody, pin distribution,
 approver comprehension, host trust, clock, and store assumptions are
 assumed, not proven."
