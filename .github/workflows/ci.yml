@@ -2,15 +2,12 @@
 # It lives in docs/ because the token used to push this repo lacks
 # the `workflow` scope required to create workflow files.
 name: ci
-
 on:
   push:
     branches: [main]
   pull_request:
-
 permissions:
   contents: read
-
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -20,27 +17,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-      - name: Show runtime versions
-        run: |
-          node --version
-          npm --version
-      - name: Install dependencies (none expected)
-        run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Run tests
-        run: npm test
+      - run: npm test
       - name: Verify no secrets or generated state are tracked
         run: |
-          node <<'NODE'
-          const { execFileSync } = require("node:child_process");
-          const tracked = execFileSync("git", ["ls-files"], { encoding: "utf8" })
-            .split(/\r?\n/)
-            .filter(Boolean);
-          const bad = tracked.filter((p) =>
-            /\.(pem|key|sqlite3|db)$/.test(p) || p.includes("node_modules/")
-          );
-          if (bad.length) {
-            console.error("tracked secret/state files:", bad);
-            process.exit(1);
-          }
-          console.log(`tracked files ok (${tracked.length})`);
-          NODE
+          bad=$(git ls-files | grep -E '\.(pem|key|sqlite3|db)$|node_modules/' || true)
+          if [ -n "$bad" ]; then echo "tracked secret/state files:"; echo "$bad"; exit 1; fi
+          echo "tracked files ok"
