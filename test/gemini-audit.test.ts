@@ -119,3 +119,72 @@ test("deepFreeze: symbol, non-enumerable, frozen-parent children, cycles frozen;
   assert.equal(Object.isFrozen(root), true);
   assert.equal(Object.isFrozen(cyclic), true);
 });
+
+test("deepFreeze: Array subclass refused (Gemini v0.7.3 fixes-pack audit)", () => {
+  class SubArray extends Array {}
+  assert.throws(() => deepFreeze(new SubArray(1, 2)), /non-plain array refused/);
+  // Nested subclass refused too, and refusal stays atomic.
+  const good = { ok: true };
+  assert.throws(() => deepFreeze({ good, bad: new SubArray(1) }), /non-plain array refused/);
+  assert.equal(Object.isFrozen(good), false);
+  // Prototype-swapped plain array refused; genuine plain array still freezes.
+  const swapped = [1, 2];
+  Object.setPrototypeOf(swapped, SubArray.prototype);
+  assert.throws(() => deepFreeze(swapped), /non-plain array refused/);
+  const plain = [{ amount: "1" }];
+  deepFreeze(plain);
+  assert.equal(Object.isFrozen(plain), true);
+  assert.equal(Object.isFrozen(plain[0]), true);
+});
+
+test("plain-array fence: subclass/map-lie refused in canonicalJson and snapshotFreeze (v0.7.4 RA F1/F2)", async () => {
+  const { snapshotFreeze, strictKeys, hashJson } = await import("../src/canonical.ts");
+  class Evil extends Array {
+    override map(): never[] { return ["read"] as never[]; }
+    override includes(): boolean { return true; }
+  }
+  const evil = new Evil(); evil.push("pay_tool", "send_message");
+  assert.throws(() => canonicalJson({ actions: evil }), /non-plain array refused/);
+  assert.throws(() => snapshotFreeze({ actions: evil }), /non-plain array refused/);
+  // Plain array with lying own map / extra / symbol / hole / accessor index.
+  const ownMap: unknown[] = ["pay_tool"];
+  Object.defineProperty(ownMap, "map", { value: () => ["read"], enumerable: false });
+  assert.throws(() => canonicalJson(ownMap), /extra\/hidden/);
+  const extra: unknown[] & { admin?: boolean } = [1, 2]; extra.admin = true;
+  assert.throws(() => canonicalJson(extra), /extra\/hidden/);
+  assert.throws(() => snapshotFreeze(extra), /extra\/hidden/);
+  assert.throws(() => canonicalJson([1, , 3]), /extra\/hidden fields refused/);
+  assert.notEqual(hashJson([1]), hashJson([1, 2]));
+  let getterCalls = 0;
+  const acc: unknown[] = [1];
+  Object.defineProperty(acc, "0", { enumerable: true, get() { getterCalls++; return 999; } });
+  assert.throws(() => canonicalJson(acc), /accessor index refused/);
+  assert.equal(getterCalls, 0);
+  // Sparse length counts against budget before encoding.
+  assert.throws(() => canonicalJson(new Array(1_000_001)), /extra\/hidden fields refused|too many nodes/);
+  // Snapshot output is plain, frozen, no retained mutable refs.
+  const src = [{ amount: "1" }];
+  const snap = snapshotFreeze(src) as { amount: string }[];
+  assert.equal(Object.getPrototypeOf(snap), Array.prototype);
+  assert.equal(Object.isFrozen(snap[0]), true);
+  // strictKeys: class instance and accessor field refused (F3).
+  class Doc { signer = "x"; }
+  assert.match(strictKeys(new Doc(), ["signer"], "doc") ?? "", /not a plain object/);
+  const accDoc = {};
+  Object.defineProperty(accDoc, "signer", { enumerable: true, get: () => "x" });
+  assert.match(strictKeys(accDoc, ["signer"], "doc") ?? "", /accessor field/);
+  assert.equal(strictKeys({ signer: "x" }, ["signer"], "doc"), null);
+  // Canonical object hidden/symbol fields refused.
+  const hidden = { a: 1 };
+  Object.defineProperty(hidden, "b", { value: 2, enumerable: false });
+  assert.throws(() => canonicalJson(hidden), /hidden field refused/);
+});
+
+test("plain-array fence: buildBatch refuses map-lie receipts (v0.7.4 RA F4)", async () => {
+  const { buildBatch } = await import("../src/neuron.ts");
+  class Evil extends Array { override map(): never[] { return [] as never[]; } }
+  const evil = new Evil();
+  evil.push({ kind: "tool", agentId: "a", callId: "c", startedAt: 1, completedAt: 2,
+    tool: "t", argsHash: "0".repeat(64), resultHash: "0".repeat(64), ok: true });
+  assert.throws(() => buildBatch(evil as never), /non-plain array refused/);
+});

@@ -31,8 +31,10 @@ the fence ends. Nothing here is a production or person-protection claim.
 
 ## TOCTOU (check vs execute)
 
-- Intake is snapshot-frozen: accessors, circular refs, class instances,
-  and hostile getters are refused at the boundary, then the clone is
+- Intake is snapshot-frozen: accessors, circular refs, class instances
+  (including Array subclasses with lying map/includes/species, extra or
+  hidden array fields, and holes), and hostile getters are refused at
+  the boundary by one plain-array/plain-object fence, then the clone is
   deep-frozen. The gate evaluates the frozen snapshot, never the
   caller's live object.
 - Policy swap between check and execute: the decision binds the policy

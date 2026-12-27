@@ -1,4 +1,4 @@
-import { canonicalJson, errorText, hashJson, isHex64, parseAmount, snapshotFreeze, strictKeys } from "./canonical.ts";
+import { canonicalJson, errorText, hashJson, isHex64, parseAmount, plainArrayValues, snapshotFreeze, strictKeys } from "./canonical.ts";
 import { DOMAINS, signedEnvelopeProblem, verifyDoc, type Signed } from "./keys.ts";
 import { APPROVAL_RECEIPT_KEYS, PLAINTEXT_AUDIT_WARNING, makeHeadPin, receiptLeaf, receiptSignatureValid,
   type ApprovalReceipt, type AuditPayload, type HeadPin } from "./neuron.ts";
@@ -68,11 +68,15 @@ function snapshotPlainObject(v: unknown, label: string, problems: string[]): Rec
   } catch (e) { problems.push(`${label} malformed: ${errorText(e)}`); return null; }
   return out;
 }
-const isStringList = (v: unknown): v is string[] =>
-  Array.isArray(v) && v.every((x) => typeof x === "string");
+const isStringList = (v: unknown): v is string[] => {
+  try { return plainArrayValues(v, "string list").every((x) => typeof x === "string"); }
+  catch { return false; }
+};
 function spendEventsProblem(v: unknown): string | null {
-  if (!Array.isArray(v)) return "spendEvents must be a list";
-  for (const e of v) {
+  let events: unknown[];
+  try { events = plainArrayValues(v, "spendEvents"); }
+  catch { return "spendEvents must be a plain list"; }
+  for (const e of events) {
     if (!e || typeof e !== "object" || Array.isArray(e)) return "spendEvent is not an object";
     const x = e as Record<string, unknown>;
     const strict = strictKeys(x, ["action","amount","at","callKey"], "spendEvent");
@@ -145,7 +149,7 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
   let receipts: ApprovalReceipt[] = [];
   try {
     if (!Array.isArray(receiptsIn)) problems.push("log is not a list");
-    else receipts = receiptsIn.map((r, idx) => {
+    else receipts = plainArrayValues(receiptsIn, "log").map((r, idx) => {
       try { return snapshotFreeze(r) as ApprovalReceipt; }
       catch (e) { problems.push(`receipt ${idx} malformed: ${errorText(e)}`);
         return null as unknown as ApprovalReceipt; }
@@ -189,7 +193,7 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
     else if (pins.disclosedPayloads.length !== receipts.length)
       problems.push("disclosedPayloads length does not match log length");
     else {
-      disclosed = pins.disclosedPayloads.map((d, idx) => {
+      disclosed = plainArrayValues(pins.disclosedPayloads, "disclosedPayloads").map((d, idx) => {
         if (d === null) return null;
         try { return snapshotFreeze(d) as AuditPayload; }
         catch (e) { problems.push(`disclosed payload ${idx} malformed: ${errorText(e)}`); return null; }

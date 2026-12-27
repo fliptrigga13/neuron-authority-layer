@@ -54,6 +54,31 @@ export function canonicalStringProblem(s: string): string | null {
   }
   return null;
 }
+
+/** Plain-array fence (v0.7.4 reverse audit): Array.isArray alone admits
+ * subclasses whose prototype lies (map/includes/species), extra own
+ * props invisible to hashing, holes that collide with shorter arrays,
+ * and accessor indices that run getters during hashing. Returns element
+ * values read from data descriptors by index loop; never calls any
+ * method on the unvalidated array. Throws on any non-plain shape. */
+export function plainArrayValues(v: unknown, label: string): unknown[] {
+  if (!Array.isArray(v)) throw new Error(`${label}: not an array`);
+  if (Object.getPrototypeOf(v) !== Array.prototype)
+    throw new Error(`${label}: non-plain array refused`);
+  const len = v.length;
+  const keys = Reflect.ownKeys(v);
+  if (keys.length !== len + 1)
+    throw new Error(`${label}: array extra/hidden fields refused`);
+  const out: unknown[] = new Array(len);
+  for (let i = 0; i < len; i++) {
+    const d = Object.getOwnPropertyDescriptor(v, String(i));
+    if (!d) throw new Error(`${label}: array hole refused`);
+    if (d.get || d.set) throw new Error(`${label}: array accessor index refused`);
+    if (!d.enumerable) throw new Error(`${label}: array hidden index refused`);
+    out[i] = d.value;
+  }
+  return out;
+}
 export function canonicalJson(value: unknown): string {
   let nodes = 0;
   const enc = (v: unknown, depth: number): string => {
@@ -71,11 +96,21 @@ export function canonicalJson(value: unknown): string {
       if (!Number.isSafeInteger(v) || Object.is(v, -0)) throw new Error("canonicalJson: non-integer/unsafe number refused");
       return JSON.stringify(v);
     }
-    if (Array.isArray(v)) return `[${v.map((x) => enc(x, depth + 1)).join(",")}]`;
+    if (Array.isArray(v)) {
+      const vals = plainArrayValues(v, "canonicalJson");
+      nodes += vals.length; // sparse-length budget counted before encoding
+      if (nodes > MAX_NODES) throw new Error("canonicalJson: too many nodes");
+      return `[${vals.map((x) => enc(x, depth + 1)).join(",")}]`;
+    }
     if (typeof v === "object") {
       const obj = v as Record<string, unknown>;
       const proto = Object.getPrototypeOf(obj);
       if (proto !== Object.prototype && proto !== null) throw new Error("canonicalJson: non-plain object");
+      for (const k of Reflect.ownKeys(obj)) {
+        if (typeof k !== "string") throw new Error("canonicalJson: symbol key refused");
+        const kd = Object.getOwnPropertyDescriptor(obj, k);
+        if (kd && !kd.enumerable) throw new Error("canonicalJson: hidden field refused");
+      }
       const fields = Object.keys(obj).sort().map((k) => {
         const kp = canonicalStringProblem(k);
         if (kp) throw new Error(`canonicalJson: key ${kp}`);
@@ -109,6 +144,9 @@ export function isCleanString(v: unknown): v is string {
 }
 export function strictKeys(obj: unknown, allowed: readonly string[], label: string): string | null {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return `${label} is not an object`;
+  const proto = Object.getPrototypeOf(obj);
+  if (proto !== Object.prototype && proto !== null)
+    return `${label} is not a plain object (strict schema)`;
   // Reflect.ownKeys, not Object.keys: symbol-keyed and non-enumerable
   // fields are hidden authority a strict schema must refuse, not miss
   // (reverse audit of the phone fixes).
@@ -116,6 +154,8 @@ export function strictKeys(obj: unknown, allowed: readonly string[], label: stri
     if (typeof k !== "string" || !allowed.includes(k))
       return `${label} has unknown field "${String(k)}" (strict schema)`;
     const d = Object.getOwnPropertyDescriptor(obj as object, k);
+    if (d && (d.get || d.set))
+      return `${label} has accessor field "${k}" (strict schema)`;
     if (d && !d.enumerable)
       return `${label} has hidden non-enumerable field "${k}" (strict schema)`;
   }
@@ -140,10 +180,15 @@ export function deepFreeze<T>(value: T): T {
     const v = stack.pop();
     if (!v || typeof v !== "object" || seen.has(v)) continue;
     if (seen.size >= MAX_NODES) throw new Error("deepFreeze: too many nodes");
-    if (!Array.isArray(v)) {
-      const proto = Object.getPrototypeOf(v);
-      if (proto !== Object.prototype && proto !== null)
-        throw new Error("deepFreeze: non-plain object refused");
+    const proto = Object.getPrototypeOf(v);
+    if (Array.isArray(v)) {
+      // Array subclasses carry a custom prototype (methods, species,
+      // hidden state) the plain-data fence must refuse, not freeze
+      // (Gemini v0.7.3 fixes-pack audit, proven minor break).
+      if (proto !== Array.prototype)
+        throw new Error("deepFreeze: non-plain array refused");
+    } else if (proto !== Object.prototype && proto !== null) {
+      throw new Error("deepFreeze: non-plain object refused");
     }
     seen.add(v); nodes.push(v);
     for (const k of Reflect.ownKeys(v)) {
@@ -176,10 +221,10 @@ export function snapshotFreeze<T>(value: T): T {
     }
     if (Array.isArray(v)) {
       if (seen.has(v)) throw new Error("snapshot: circular"); seen.add(v);
-      for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(v)))
-        if (k !== "length" && (d.get || d.set)) throw new Error("snapshot: accessor property");
-      if (Object.getOwnPropertySymbols(v).length) throw new Error("snapshot: symbol key");
-      const out = v.map((x) => clone(x, depth + 1)); seen.delete(v); return Object.freeze(out);
+      const vals = plainArrayValues(v, "snapshot");
+      nodes += vals.length; // sparse-length budget counted before cloning
+      if (nodes > SNAPSHOT_MAX_NODES) throw new Error("snapshot: too many nodes");
+      const out = vals.map((x) => clone(x, depth + 1)); seen.delete(v); return Object.freeze(out);
     }
     if (typeof v === "object") {
       const proto = Object.getPrototypeOf(v);

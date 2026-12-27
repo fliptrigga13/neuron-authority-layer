@@ -333,7 +333,7 @@ export function compilePolicy(signedPolicy: Signed<PolicyDoc>, trustedIssuers: {
     if (!f.action && !f.tool && !f.recipient && !f.effect && f.minAmount === undefined)
       bad(`forbid ${f.id}: no matcher (would forbid everything; say so explicitly with effect or action)`);
   }
-  deepFreeze(doc);
+  try { deepFreeze(doc); } catch (e) { bad(`policy doc not plain data: ${errorText(e)}`); }
   return Object.freeze({
     doc, policyHash: hashJson(doc), issuerPublicKeyHex: trusted!,
     rulesByAction: new FrozenLookup(rulesByAction),

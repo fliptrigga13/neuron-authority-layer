@@ -1,4 +1,4 @@
-import { errorText, hashJson, isCleanString, isHex64, parseAmount, snapshotFreeze, strictKeys } from "./canonical.ts";
+import { errorText, hashJson, plainArrayValues, isCleanString, isHex64, parseAmount, snapshotFreeze, strictKeys } from "./canonical.ts";
 import { DOMAINS, signed, signedEnvelopeProblem, verifyDoc, type KeyPair, type Signed } from "./keys.ts";
 import { EFFECTS, type CompiledPolicy, type EffectClass } from "./policy.ts";
 
@@ -99,12 +99,14 @@ export function mintCapability(signerKey: KeyPair, doc: CapabilityDoc,
 }
 export interface CapabilityChainResult { ok: boolean; reason?: string; leaf?: CapabilityDoc; chainHash?: string; }
 export function chainHashOf(chain: Signed<CapabilityDoc>[]): string {
-  return hashJson(chain.map((c) => hashJson(c.doc)));
+  return hashJson(plainArrayValues(chain, "capability chain")
+    .map((c) => hashJson((c as Signed<CapabilityDoc>).doc)));
 }
 export function verifyCapabilityChain(chain: Signed<CapabilityDoc>[], policy: CompiledPolicy, now: number,
   runtimeRevokedIds: ReadonlySet<string> = new Set()): CapabilityChainResult {
   try {
     if (!Array.isArray(chain) || chain.length === 0) return { ok: false, reason: "empty capability chain" };
+    chain = plainArrayValues(chain, "capability chain") as Signed<CapabilityDoc>[];
     if (chain.length - 1 > policy.doc.maxDelegationDepth)
       return { ok: false, reason: "capability chain exceeds policy maxDelegationDepth" };
     const revoked = new Set([...policy.doc.revokedCapabilityIds, ...runtimeRevokedIds]);

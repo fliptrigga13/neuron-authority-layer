@@ -217,3 +217,42 @@ superset of the public tree (public README, README-yard.md, .gitignore,
 Gemini audit sections, and the deepFreeze regression were missing);
 restored, so this tree is a strict superset of v0.7.2 plus the phone
 fixes. 260/260 tests x3 offline, demo exit 0.
+
+## Gemini fixes-pack audit + reverse audit of the class (v0.7.4)
+
+Gemini verified the v0.7.3 fixes pack (42 files) and proved one minor
+break: deepFreeze accepted Array subclasses (prototype check skipped
+for arrays). Fix applied as suggested, regression pinned.
+
+A dedicated reverse-audit node then ran three passes on the fix and
+its sibling fences and proved the same class was worse elsewhere:
+(1) snapshotFreeze gated on Array.isArray with no prototype check and
+called v.map on the unvalidated array — a subclass with lying
+map/includes survived snapshotting, so a signed read-only envelope /
+capability compiled with includes() answering true for pay/send tools
+(authority widening, end-to-end); snapshot output could be a subclass,
+a non-array, or retained mutable refs. (2) canonicalJson same shape:
+verifyDoc verified a signature over approved actions for a doc whose
+actual actions differed; accessor indices ran getters during hashing;
+[,] collided with []; sparse million-length arrays counted as one
+node. (3) strictKeys accepted class instances, accessor fields, and
+inherited authority; raw .map/.every entry points (verifyApprovalLog
+log/disclosed/spendEvents, buildBatch, chainHashOf, evidenceHashOf)
+mapped unvalidated top-level arrays; compilePolicy surfaced the new
+deepFreeze refusal as a raw Error instead of PolicyError.
+
+Fixes: one shared plainArrayValues fence in canonical.ts (exact
+Array.prototype; own keys exactly length + indices 0..length-1; every
+index present, enumerable, data descriptor; sparse length counted
+against node budget before iterating; values read by index loop, no
+method ever called on the unvalidated array) used by canonicalJson,
+snapshotFreeze, and the raw-map entry points; deepFreeze array
+prototype check; canonicalJson refuses symbol/hidden object fields;
+strictKeys refuses non-plain prototypes and accessor fields;
+compilePolicy wraps deepFreeze refusal in PolicyError. Regressions
+pinned in test/gemini-audit.test.ts. Observes kept honest: deep-frozen
+is not canonical plain data (extra props/holes freeze in deepFreeze,
+refused at canonical/snapshot); cross-realm arrays refused fail-closed
+(no in-repo caller); proxy traps remain out of scope as documented.
+263/263 tests x3 offline (262 pass + 1 CI-workflow skip in a tree
+without .github/workflows/ci.yml), demo exit 0.

@@ -62,16 +62,18 @@ separate engine partitions double the budget (proven, documented).
 Node 22.18+, zero dependencies, TypeScript via native type stripping.
 
 ```sh
-npm test          # 260 tests
+npm test          # 263 tests
 node src/cli.ts   # synthetic end-to-end demo
 ```
 
 ## Proof state
 
-260 tests pass: 94 base checker, 64 autonomous-mode build rounds,
+263 tests pass: 94 base checker, 64 autonomous-mode build rounds,
 73 reverse-audit adversarial probes (24 breaks found and fixed across
-three audit passes), plus 10 Gemini-audit and 19 Gemini phone-audit /
-reverse-audit regressions. Three identical
+three audit passes), plus 13 Gemini-audit and 19 Gemini phone-audit /
+reverse-audit regressions. (In a tree without
+.github/workflows/ci.yml the CI byte-equality test skips: 262 pass,
+1 skipped.) Three identical
 runs, offline socket block via `scripts/offline-guard.mjs`. CI workflow
 (read-only permissions, SHA-pinned actions) is prepared and
 regression-tested; pushing it needs a GitHub token with workflow
@@ -82,7 +84,17 @@ verified against this code: receipt replay binding, Ed25519 algorithm
 pinning (no `alg` field accepted), presenter-proof caller identity,
 and TOCTOU snapshot/executor binding already held. Proven gaps fixed
 in v0.7.1: CI workflow prepared (push pending workflow-scope token); canonical form refuses non-NFC, CR, lone
-surrogates, non-integers; strict JSON intake refuses duplicate keys. v0.7.2: deepFreeze traverses symbol and non-enumerable keys, frozen-parent children, and cycles; accessors fail closed without invocation; plain non-proxy data only, internal-slot types refused atomically. Phone-audit follow-up (v0.7.3): strict JSON refuses unsafe integers, -0, DEL, and __proto__ keys with sticky-regex literal scanning and a node bound; both file stores get PID-liveness locks, loadedRaw CAS, strict/half-signed envelope refusal, legacy shape validation, empty-file refusal, and fsync-before/after rename; helper getters fail closed on corrupt stores; offline guard blocks Socket/tls/dgram/http2/dns.promises/Resolver/WebSocket/worker/listen and child_process except guarded node re-spawn (shell/inspect refused). A reverse audit of those phone fixes caught and fixed a deepFreeze regression against v0.7.2, guard shell/NODE_OPTIONS/Resolver bypasses, and empty-file reset before release.
+surrogates, non-integers; strict JSON intake refuses duplicate keys. v0.7.2: deepFreeze traverses symbol and non-enumerable keys, frozen-parent children, and cycles; accessors fail closed without invocation; plain non-proxy data only, internal-slot types refused atomically. Phone-audit follow-up (v0.7.3): strict JSON refuses unsafe integers, -0, DEL, and __proto__ keys with sticky-regex literal scanning and a node bound; both file stores get PID-liveness locks, loadedRaw CAS, strict/half-signed envelope refusal, legacy shape validation, empty-file refusal, and fsync-before/after rename; helper getters fail closed on corrupt stores; offline guard blocks Socket/tls/dgram/http2/dns.promises/Resolver/WebSocket/worker/listen and child_process except guarded node re-spawn (shell/inspect refused). A reverse audit of those phone fixes caught and fixed a deepFreeze regression against v0.7.2, guard shell/NODE_OPTIONS/Resolver bypasses, and empty-file reset before release. v0.7.4: Gemini fixes-pack audit proved deepFreeze
+accepted Array subclasses; a dedicated reverse-audit node then proved
+the same class worse in siblings — snapshotFreeze/canonicalJson called
+v.map on unvalidated arrays (subclass map/includes lies widened signed
+read-only authority to pay/send; signature binding lie; hole collision
+[,]==[]; getter invocation during hashing). One plain-array fence
+(plainArrayValues: exact Array.prototype, own keys = length+indices,
+data descriptors by index loop, sparse length budgeted) now guards
+deepFreeze, canonicalJson, snapshotFreeze, and raw-map entry points
+(verify log/disclosed/spendEvents, buildBatch, chain/evidence hashes);
+strictKeys refuses class instances and accessor fields.
 Trust boundaries: `THREAT_MODEL.md`.
 That is determinism evidence on synthetic cases, not battle proof,
 not independent verification of this final build, and not a security

@@ -1,4 +1,4 @@
-import { hashJson, isCleanString, isHex64, isHex128, snapshotFreeze, strictKeys } from "./canonical.ts";
+import { hashJson, plainArrayValues, isCleanString, isHex64, isHex128, snapshotFreeze, strictKeys } from "./canonical.ts";
 import { DOMAINS, signDoc, verifyDoc, type KeyPair } from "./keys.ts";
 import type { CompiledPolicy, EvidenceKind } from "./policy.ts";
 import { receiptLeaf, validateNeuronReceipt, type NeuronReceipt } from "./neuron.ts";
@@ -33,7 +33,7 @@ export function evidenceFromNeuronReceipt(receipt: NeuronReceipt, expiresAt: num
 }
 /** Full-commitment hash set: metadata swaps change the binding. */
 export const evidenceHashOf = (evidence: EvidenceCommitment[] = []): string =>
-  hashJson(evidence.map((e) => hashJson(e)).sort());
+  hashJson(plainArrayValues(evidence, "evidence").map((e) => hashJson(e)).sort());
 
 export type EvidenceVerdict =
   | { status: "ok" }

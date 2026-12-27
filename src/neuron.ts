@@ -1,4 +1,4 @@
-import { canonicalJson, isCleanString, isHex64, parseAmount, sha256, strictKeys } from "./canonical.ts";
+import { canonicalJson, isCleanString, plainArrayValues, isHex64, parseAmount, sha256, strictKeys } from "./canonical.ts";
 import { DOMAINS, verifyDoc } from "./keys.ts";
 import type { Signed } from "./keys.ts";
 import type { CapabilityDoc } from "./capability.ts";
@@ -218,7 +218,8 @@ export function nextChain(prev: Buffer, batchIndex: number | bigint, b: BatchHea
   return sha256(CHAIN_DOMAIN, prev, index, b.root, count, first, last, b.dataHash);
 }
 export interface Batch extends BatchHeader { receipts: AnyReceipt[]; leaves: Buffer[]; file: string; }
-export function buildBatch(receipts: AnyReceipt[]): Batch {
+export function buildBatch(receiptsIn: AnyReceipt[]): Batch {
+  const receipts = plainArrayValues(receiptsIn, "buildBatch receipts") as AnyReceipt[];
   if (receipts.length === 0) throw new Error("buildBatch: no receipts");
   const leaves = receipts.map(receiptLeaf); const file = JSON.stringify(receipts);
   return { receipts, leaves, file, root: merkleRoot(leaves), leafCount: leaves.length,
