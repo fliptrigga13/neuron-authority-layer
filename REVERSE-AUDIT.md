@@ -180,8 +180,8 @@ runbooks, and a fresh audit of that deployment shape.
 External Gemini reverse audit of its own v1 kit applied and verified
 against this repo by a dedicated reverse-audit node (3 passes).
 Replay binding, alg pinning, canonical, TOCTOU: held, probe-verified.
-Fixed: CI workflow (read-only permissions, SHA-pinned actions,
-offline socket block), canonical NFC/LF/surrogate/integer rules,
+Fixed: CI workflow prepared (read-only permissions, SHA-pinned
+actions, offline socket block; push pending workflow-scope token), canonical NFC/LF/surrogate/integer rules,
 strict duplicate-key JSON intake, narrowed public exports, engines
 floor 22.18. Residuals documented in THREAT_MODEL.md: plugin
 confused-deputy fence, single-host key custody, complete mediation

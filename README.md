@@ -71,15 +71,16 @@ node src/cli.ts   # synthetic end-to-end demo
 240 tests pass: 94 base checker, 64 autonomous-mode build rounds,
 73 reverse-audit adversarial probes (24 breaks found and fixed across
 three audit passes), plus 9 Gemini-audit regressions. Three identical
-runs, offline socket block enforced in CI
-(`.github/workflows/ci.yml`, `permissions: contents: read`, SHA-pinned
-actions, no failure-swallowing steps).
+runs, offline socket block via `scripts/offline-guard.mjs`. CI workflow
+(read-only permissions, SHA-pinned actions) is prepared and
+regression-tested; pushing it needs a GitHub token with workflow
+scope, pending.
 
 External Gemini audit points (its v1 kit; this repo was UNKNOWN to it)
 verified against this code: receipt replay binding, Ed25519 algorithm
 pinning (no `alg` field accepted), presenter-proof caller identity,
 and TOCTOU snapshot/executor binding already held. Proven gaps fixed
-in v0.7.1: CI added; canonical form refuses non-NFC, CR, lone
+in v0.7.1: CI workflow prepared (push pending workflow-scope token); canonical form refuses non-NFC, CR, lone
 surrogates, non-integers; strict JSON intake refuses duplicate keys.
 Trust boundaries: `THREAT_MODEL.md`.
 That is determinism evidence on synthetic cases, not battle proof,

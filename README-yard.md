@@ -600,9 +600,10 @@ npm test          # 240 tests (231 autonomous v2 + 9 Gemini-audit regressions)
 ```
 
 Node 22.18+, TypeScript via native type stripping, zero dependencies.
-CI (`.github/workflows/ci.yml`) runs with `permissions: contents: read`,
-SHA-pinned actions, no failure-swallowing steps, and an offline socket
-block (`scripts/offline-guard.mjs`) over tests and demo.
+CI workflow (`.github/workflows/ci.yml`, `permissions: contents: read`,
+SHA-pinned actions, no failure-swallowing steps, offline socket block
+via `scripts/offline-guard.mjs`) is prepared and regression-tested;
+pushing it needs a GitHub token with workflow scope, pending.
 
 ## Gemini reverse-audit points applied (v0.7.1)
 
