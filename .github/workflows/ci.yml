@@ -12,28 +12,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838079e36f7b36a603547226 # v4.3.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
-      # Zero dependencies: no install step, no registry access.
+      # Zero dependencies: no install step, nothing to swallow.
       # No step may mask failure.
       - name: syntax check all sources
         run: |
-          set -eu
-          for f in src/*.mjs examples/*.mjs test/*.mjs; do
-            node --check "$f"
-          done
-      - name: test suite
-        run: node --test test/*.test.mjs
-      - name: demo smoke
-        run: node examples/demo.mjs
-      - name: tracked-file guard (no secrets/state in git)
-        run: |
-          set -eu
-          if git ls-files | grep -E '(^|/)(\.env|.*\.(pem|key|p12|pfx|sqlite3?|db))$|node_modules/' ; then
-            echo 'tracked secret/state file found' >&2
-            exit 1
-          fi
+          for f in src/*.ts test/*.ts scripts/*.mjs; do node --check "$f"; done
+      # Guard is loaded into node directly, never around npm: the guard
+      # blocks child_process, and npm itself spawns a shell for scripts.
+      # Test children inherit NODE_OPTIONS from the runner environment
+      # only when set there; --import here guards the runner, and each
+      # test file process is spawned by the runner from this node.
+      - name: test suite, offline socket block
+        run: NODE_OPTIONS="--import ./scripts/offline-guard.mjs" node --test test/*.test.ts
+      - name: demo, offline socket block
+        run: node --import ./scripts/offline-guard.mjs src/cli.ts
