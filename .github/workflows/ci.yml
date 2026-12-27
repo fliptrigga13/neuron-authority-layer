@@ -1,0 +1,37 @@
+# Copy this file to .github/workflows/ci.yml to enable CI.
+# It lives in docs/ because the token used to push this repo lacks
+# the `workflow` scope required to create workflow files.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
+        with:
+          python-version: "3.12"
+      - name: Byte-compile all modules
+        run: python -m compileall -q src tests
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+      - name: Verify no secrets or generated state are tracked
+        run: |
+          python - <<'PY'
+          import subprocess, sys
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          bad = [p for p in tracked if p.endswith((".pem", ".key", ".sqlite3", ".db")) or "/__pycache__/" in p]
+          if bad:
+              print("tracked secret/state files:", bad)
+              sys.exit(1)
+          print(f"tracked files ok ({len(tracked)})")
+          PY
