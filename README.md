@@ -63,31 +63,44 @@ Persistent signed ledger: restart does not refill budget or clear
 halt/revocation. Host must share one gate store and one engine store;
 separate engine partitions double the budget (proven, documented).
 
+## Gateway + approver flow
+
+Agent submits to the gateway; auto-allow executes inside it, the
+execution token never leaves the process. Tier 2/3 escalations queue
+as pending approvals. A named approver fetches the exact rendering
+with signed fetch-auth, signs the gateway challenge locally (CLI
+prints rendering verbatim, hash-suffix confirmation, no --yes), and
+finalize re-runs the full gate synchronously. Signed deny tombstones
+the exact payload. Hash-bound approver receipts cross-link gate/auto
+receipts. Localhost HTTP adapter only, in-memory pending store
+(restart expires pendings and loses deny tombstones/receipt chain),
+status by pendingId capability, single approver, no quorum/TLS/push.
+See `docs/gateway-approver.md`.
+
 ## Run it
 
 Node 22.18+, zero dependencies, TypeScript via native type stripping.
 
 ```sh
-npm test          # 278 tests
+npm test          # 289 tests
 node scripts/devnet-anchor.ts  # live devnet anchor demo (faucet-funded ephemeral payer)
 node src/cli.ts   # synthetic end-to-end demo
+node scripts/approver-demo.ts  # gateway approver queue demo
 ```
 
 ## Proof state
 
-278 tests: 94 base checker, 10 Solana devnet anchor, 64 autonomous-mode build rounds,
+289 tests: 94 base checker, 10 Solana devnet anchor, 64 autonomous-mode build rounds,
 73 reverse-audit adversarial probes (24 breaks found and fixed across
-three audit passes), plus 18 Gemini-audit and 19 Gemini phone-audit /
-reverse-audit regressions. (In a tree without
-.github/workflows/ci.yml the CI byte-equality test skips: 277 pass,
-1 skipped. The workflow file currently on GitHub diverged from
-docs/ci-workflow.yml when added via the web UI, so that one test
-fails in a fresh clone until the workflow is corrected to the docs
-copy: 277 pass, 1 fail, that test only.) Three identical
-runs, offline socket block via `scripts/offline-guard.mjs`. CI workflow
-(read-only permissions, SHA-pinned actions) is prepared and
-regression-tested; pushing it needs a GitHub token with workflow
-scope, pending.
+three audit passes), 18 Gemini-audit and 19 Gemini phone-audit /
+reverse-audit regressions, plus 11 gateway approver flow tests.
+(In a tree without .github/workflows/ci.yml the CI byte-equality test
+skips: 288 pass, 1 skipped.) Three identical runs, offline socket
+block via `scripts/offline-guard.mjs`. CI workflow (read-only
+permissions, SHA-pinned actions) is on GitHub as an exact copy of
+docs/ci-workflow.yml; Actions execution is currently blocked by a
+GitHub account billing lock ($0 owed, failed authorization hold,
+support ticket open), so CI has not run green on GitHub.
 
 External Gemini audit points (its v1 kit; this repo was UNKNOWN to it)
 verified against this code: receipt replay binding, Ed25519 algorithm
