@@ -1,10 +1,10 @@
-# Neuron Authority Layer — yard prototype
+# Neuron Authority Layer (unofficial yard prototype)
 
 A synthetic yard implementation of a custom signed-policy authority
 checker for AI agents, built as a proposed authority layer for
 [Neuron Network](https://neuronnetwork.dev/) style agent runtimes:
 the model proposes an action, a signed policy bounds what may run,
-and a deterministic checker verifies proof before execution.
+and a deterministic checker verifies signed policy, capability, and approval proofs before execution.
 
 **Status, plain:** yard prototype only. No Neuron integration, no live
 chain, no money movement, no formal proof, no production or
@@ -24,10 +24,9 @@ for the direction, not a shipped compiler.
   with fresh single-use named approval plus signed evidence, and
   halt on unknown.
 - Approval tokens bind the exact payload plus a human-readable
-  rendering (recipient, amount, mint, effects, args, expiry), so what
-  the approver signs is what executes. Single named approver only;
+  rendering (recipient, amount, mint, effects, args, expiry), so the signature binds the exact payload and rendering; whether the executor runs only that snapshot is an assumed host duty, not proven here. Single named approver only;
   quorum is future work.
-- Every verdict emits a hash-only signed receipt in a hash chain.
+- Verdicts emit hash-only signed receipts in a hash chain (non-allow receipt spam is rate-limited; unsigned receipts exist only in the named TEST_ONLY replay mode and verifiers reject them by default).
   Offline log and bundle verifiers check signatures, chain pins,
   state continuity, and, with disclosed payloads, caps, bindings,
   and tier derivation.

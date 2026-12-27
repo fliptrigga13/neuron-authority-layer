@@ -14,7 +14,7 @@ integration exists).
 
 This build fixes reverse-audit pass 1 P0 items, verifier breaks L1-L7,
 and reverse-audit pass 2 seam breaks M1-M3 plus its residuals, on top of
-round 3 (B1-B18, K1-K9 regressions retained). See BUILD-REPORT.md for
+round 3 (B1-B18, K1-K9 regressions retained). See REVERSE-AUDIT.md for
 the fix map. It does not claim independent verification: reverse-audit
 pass 3 still has to attack it, and the gate/verifier share a decision
 core (consistency check, not independence).
@@ -324,7 +324,7 @@ Node 22+, TypeScript via native type stripping, zero dependencies.
    issuer-recovery-dependent.
 9. **Neuron substrate**: devnet/docs behaviour is unproven. No Neuron
    integration, SDK, testnet, receipt-schema byte-compatibility, or
-   allowance semantics have been observed. Zach's terms are pending;
+   allowance semantics have been observed. runtime partner terms are pending;
    written terms + SDK/testnet/receipt schema come before any further
    Neuron-specific build, or the frame pivots generic.
 10. **Policy correctness**: a wrong policy faithfully enforced still
