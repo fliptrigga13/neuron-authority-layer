@@ -1,4 +1,4 @@
-import { errorText, hashJson, plainArrayValues, isCleanString, isHex64, parseAmount, snapshotFreeze, strictKeys } from "./canonical.ts";
+import { errorText, hashJson, plainArrayValues, PLAIN_ARRAY_INTAKE_MAX, PLAIN_ARRAY_LOG_MAX, isCleanString, isHex64, parseAmount, snapshotFreeze, strictKeys } from "./canonical.ts";
 import { DOMAINS, signed, signedEnvelopeProblem, verifyDoc, type KeyPair, type Signed } from "./keys.ts";
 import { EFFECTS, type CompiledPolicy, type EffectClass } from "./policy.ts";
 
@@ -21,7 +21,7 @@ const CAP_KEYS = ["v","id","parentId","policyHash","holder","holderPublicKeyHex"
  * widen coverage or narrowing (v0.7.5 reverse audit). */
 function stringList(v: unknown): string[] | null {
   try {
-    const a = plainArrayValues(v, "capability list", 10000);
+    const a = plainArrayValues(v, "capability list", PLAIN_ARRAY_INTAKE_MAX);
     return a.every((x) => typeof x === "string") ? a as string[] : null;
   } catch { return null; }
 }
@@ -30,7 +30,7 @@ function subset(child?: string[], parent?: string[]): boolean {
   if (child === undefined) return false;
   const c = stringList(child), par = stringList(parent);
   if (!c || !par) return false;
-  return c.every((x) => par.includes(x));
+  const parSet = new Set(par); return c.every((x) => parSet.has(x));
 }
 export function isNarrowing(parent: CapabilityDoc, child: CapabilityDoc): string | null {
   try { return isNarrowingInner(parent, child); }
@@ -115,7 +115,7 @@ export function mintCapability(signerKey: KeyPair, doc: CapabilityDoc,
 }
 export interface CapabilityChainResult { ok: boolean; reason?: string; leaf?: CapabilityDoc; chainHash?: string; }
 export function chainHashOf(chain: Signed<CapabilityDoc>[]): string {
-  return hashJson(plainArrayValues(chain, "capability chain")
+  return hashJson(plainArrayValues(chain, "capability chain", PLAIN_ARRAY_LOG_MAX)
     .map((c) => hashJson((c as Signed<CapabilityDoc>).doc)));
 }
 export function verifyCapabilityChain(chain: Signed<CapabilityDoc>[], policy: CompiledPolicy, now: number,

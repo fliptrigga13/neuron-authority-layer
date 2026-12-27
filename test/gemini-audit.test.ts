@@ -261,3 +261,15 @@ test("adjacent throws: verdict helpers fail closed, never throw (v0.7.5 RA)", as
   assert.equal(verifyAutonomousReceipts([{ x: 1.5 }] as never,
     { checkerPublicKeyHex: "0".repeat(64) }).ok, false);
 });
+
+test("maxLen budgets: every plainArrayValues caller refuses oversized sparse arrays (v0.7.6)", async () => {
+  const { policyStateShapeProblem } = await import("../src/store.ts");
+  const { buildBatch } = await import("../src/neuron.ts");
+  const { chainHashOf } = await import("../src/capability.ts");
+  const huge = new Array(1_000_001);
+  assert.match(policyStateShapeProblem({ receipts: huge }) ?? "", /list of objects/);
+  assert.match(policyStateShapeProblem({ spendEvents: huge }) ?? "", /spendEvents malformed/);
+  assert.match(policyStateShapeProblem({ nonces: huge }) ?? "", /list of strings/);
+  assert.throws(() => buildBatch(huge as never), /array too long/);
+  assert.throws(() => chainHashOf(new Array(1_000_001) as never), /array too long/);
+});

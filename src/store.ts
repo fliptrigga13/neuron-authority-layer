@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ApprovalReceipt } from "./neuron.ts";
 import { DOMAINS, cloneKeyPair, keyMaterialProblem, signDoc, verifyDoc, type KeyPair, type Signed } from "./keys.ts";
-import { errorText, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys, plainArrayValues } from "./canonical.ts";
+import { errorText, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys, plainArrayValues, PLAIN_ARRAY_LOG_MAX } from "./canonical.ts";
 import type { AdminDoc } from "./gate.ts";
 
 /** Pluggable atomic authority store, Round 3.
@@ -146,14 +146,14 @@ function policyStateShapeProblemInner(partial: unknown): string | null {
   for (const f of STRING_LIST_FIELDS) {
     if (s[f] === undefined) continue;
     let vals: unknown[];
-    try { vals = plainArrayValues(s[f], `policy state ${f}`); }
+    try { vals = plainArrayValues(s[f], `policy state ${f}`, PLAIN_ARRAY_LOG_MAX); }
     catch { return `policy state ${f} must be a list of strings`; }
     if (!vals.every((x) => typeof x === "string"))
       return `policy state ${f} must be a list of strings`;
   }
   if (s.spendEvents !== undefined) {
     let spendEvents: unknown[];
-    try { spendEvents = plainArrayValues(s.spendEvents, "policy state spendEvents"); }
+    try { spendEvents = plainArrayValues(s.spendEvents, "policy state spendEvents", PLAIN_ARRAY_LOG_MAX); }
     catch { return "policy state spendEvents malformed"; }
     for (const e of spendEvents) {
       if (strictKeys(e, ["action","amount","at","callKey"], "policy state spendEvent"))
@@ -166,7 +166,7 @@ function policyStateShapeProblemInner(partial: unknown): string | null {
   }
   if (s.receipts !== undefined) {
     let receipts: unknown[];
-    try { receipts = plainArrayValues(s.receipts, "policy state receipts"); }
+    try { receipts = plainArrayValues(s.receipts, "policy state receipts", PLAIN_ARRAY_LOG_MAX); }
     catch { return "policy state receipts must be a list of objects"; }
     if (!receipts.every((r) => r && typeof r === "object" && !Array.isArray(r)))
       return "policy state receipts must be a list of objects";

@@ -3,7 +3,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync,
   statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
-  deepFreeze, errorText, hashJson, isCleanString, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys, plainArrayValues } from "./canonical.ts";
+  deepFreeze, errorText, hashJson, isCleanString, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys, plainArrayValues, PLAIN_ARRAY_INTAKE_MAX } from "./canonical.ts";
 import {
   DOMAINS, cloneKeyPair, keyMaterialProblem, signDoc, signed, signedEnvelopeProblem, verifyDoc,
   type KeyPair, type Signed,
@@ -2565,7 +2565,7 @@ export class AutonomousGateway {
    * presented material only the autonomous layer is projected. */
   simulate(itemsIn: SimulateItem[]): SimulateResult {
     let items: SimulateItem[];
-    try { items = plainArrayValues(itemsIn, "simulate items") as SimulateItem[]; }
+    try { items = plainArrayValues(itemsIn, "simulate items", PLAIN_ARRAY_INTAKE_MAX) as SimulateItem[]; }
     catch { throw new AutonomousError("simulate items must be a list (plain list only; malformed simulation input refused, no state touched)"); }
     this.#syncRead();
     const stateHashBefore = this.stateHash();

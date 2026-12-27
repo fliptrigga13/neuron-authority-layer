@@ -112,6 +112,20 @@ fail-closed with regressions; verdict-quality minors fixed too
 guard so unhashable certs still commit a signed receipt, compilePolicy
 PolicyError on float ages, plainArrayValues length budget before the
 descriptor loop).
+v0.7.6: Gemini verified v0.7.5 zero proven breaks; two observed minors
+fixed — pruned-list string checks computed once per receipt, and every
+plainArrayValues caller now passes a length budget (10k intake, 1M
+log/state refusal bound). Reverse audit (3 passes) then proved scale
+ceilings the bounds do not cure: buildBatch spread RangeError ~200k
+(fixed, loops + incremental hash), pruned-spend indexOf/splice quadratic
+(fixed, one filter rebuild), capability subset includes quadratic
+(fixed, Set). Remaining observes, honest: receipt/initial-state/bundle
+snapshot intake budget rejects very large pruned lists (~4.1k hashes),
+checkpoints (~5k retained calls), autonomous logs (few hundred
+receipts); canonical stateHash and state-file node budgets cap tracked
+state well under 1M entries; per-receipt stateHash recompute is
+lifetime-quadratic. 1M is a refusal bound, not a supported segment
+size; segment rotation/incremental accumulator is future work.
 Trust boundaries: `THREAT_MODEL.md`.
 That is determinism evidence on synthetic cases, not battle proof,
 not independent verification of this final build, and not a security

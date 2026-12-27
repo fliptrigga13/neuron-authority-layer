@@ -6,6 +6,11 @@ const MAX_DEPTH = 32;
 /** Canonical hashing budget (internal state hashes grow with spend history);
  * intake snapshotFreeze keeps its own tighter 10k-node DoS budget below. */
 const MAX_NODES = 1_000_000;
+/** plainArrayValues length budgets (v0.7.6): intake lists 10k (snapshot
+ * node budget), log/state lists 1M (canonical node budget). Every caller
+ * passes one; a huge dense array refuses O(1) before descriptor reads. */
+export const PLAIN_ARRAY_INTAKE_MAX = 10000;
+export const PLAIN_ARRAY_LOG_MAX = MAX_NODES;
 const SNAPSHOT_MAX_NODES = 10000;
 const SNAPSHOT_MAX_STRING = 65536;
 const SNAPSHOT_MAX_TOTAL_CHARS = 262144;

@@ -1,4 +1,4 @@
-import { hashJson, plainArrayValues, isCleanString, isHex64, isHex128, snapshotFreeze, strictKeys } from "./canonical.ts";
+import { hashJson, plainArrayValues, PLAIN_ARRAY_INTAKE_MAX, PLAIN_ARRAY_LOG_MAX, isCleanString, isHex64, isHex128, snapshotFreeze, strictKeys } from "./canonical.ts";
 import { DOMAINS, signDoc, verifyDoc, type KeyPair } from "./keys.ts";
 import type { CompiledPolicy, EvidenceKind } from "./policy.ts";
 import { receiptLeaf, validateNeuronReceipt, type NeuronReceipt } from "./neuron.ts";
@@ -33,7 +33,7 @@ export function evidenceFromNeuronReceipt(receipt: NeuronReceipt, expiresAt: num
 }
 /** Full-commitment hash set: metadata swaps change the binding. */
 export const evidenceHashOf = (evidence: EvidenceCommitment[] = []): string =>
-  hashJson(plainArrayValues(evidence, "evidence", 10000).map((e) => hashJson(e)).sort());
+  hashJson(plainArrayValues(evidence, "evidence", PLAIN_ARRAY_INTAKE_MAX).map((e) => hashJson(e)).sort());
 
 export type EvidenceVerdict =
   | { status: "ok" }
@@ -84,7 +84,7 @@ function checkEvidenceInner(ev: EvidenceCommitment, policy: CompiledPolicy,
     if (!ev.approvedBy || !policy.approversByName.has(ev.approvedBy) || policy.approversByName.get(ev.approvedBy)!.revoked)
       return { status: "stale", reason: "memory evidence lacks approval by a named non-revoked policy approver" };
     let runtimeRevoked: unknown[] = [];
-    try { runtimeRevoked = plainArrayValues(opts.runtimeRevokedApprovers ?? [], "runtimeRevokedApprovers"); }
+    try { runtimeRevoked = plainArrayValues(opts.runtimeRevokedApprovers ?? [], "runtimeRevokedApprovers", PLAIN_ARRAY_LOG_MAX); }
     catch { return { status: "malformed", reason: "runtimeRevokedApprovers must be a plain list" }; }
     if (runtimeRevoked.includes(ev.approvedBy))
       return { status: "unsigned", reason: `memory evidence approver ${ev.approvedBy} is runtime-revoked; revoked approver evidence is invalid` };

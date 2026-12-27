@@ -1,4 +1,4 @@
-import { canonicalJson, errorText, hashJson, isHex64, parseAmount, plainArrayValues, snapshotFreeze, strictKeys } from "./canonical.ts";
+import { canonicalJson, errorText, hashJson, isHex64, parseAmount, plainArrayValues, PLAIN_ARRAY_INTAKE_MAX, PLAIN_ARRAY_LOG_MAX, snapshotFreeze, strictKeys } from "./canonical.ts";
 import { DOMAINS, signedEnvelopeProblem, verifyDoc, type Signed } from "./keys.ts";
 import { APPROVAL_RECEIPT_KEYS, PLAINTEXT_AUDIT_WARNING, makeHeadPin, receiptLeaf, receiptSignatureValid,
   type ApprovalReceipt, type AuditPayload, type HeadPin } from "./neuron.ts";
@@ -68,13 +68,18 @@ function snapshotPlainObject(v: unknown, label: string, problems: string[]): Rec
   } catch (e) { problems.push(`${label} malformed: ${errorText(e)}`); return null; }
   return out;
 }
-const isStringList = (v: unknown): v is string[] => {
-  try { return plainArrayValues(v, "string list").every((x) => typeof x === "string"); }
-  catch { return false; }
+/** Values or null, computed once (v0.7.6: pruned-list checks called
+ * isStringList twice per receipt, re-walking descriptors each time). */
+const stringListValues = (v: unknown): string[] | null => {
+  try {
+    const vals = plainArrayValues(v, "string list", PLAIN_ARRAY_LOG_MAX);
+    return vals.every((x) => typeof x === "string") ? vals as string[] : null;
+  } catch { return null; }
 };
+const isStringList = (v: unknown): v is string[] => stringListValues(v) !== null;
 function spendEventsProblem(v: unknown): string | null {
   let events: unknown[];
-  try { events = plainArrayValues(v, "spendEvents"); }
+  try { events = plainArrayValues(v, "spendEvents", PLAIN_ARRAY_LOG_MAX); }
   catch { return "spendEvents must be a plain list"; }
   for (const e of events) {
     if (!e || typeof e !== "object" || Array.isArray(e)) return "spendEvent is not an object";
@@ -149,7 +154,7 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
   let receipts: ApprovalReceipt[] = [];
   try {
     if (!Array.isArray(receiptsIn)) problems.push("log is not a list");
-    else receipts = plainArrayValues(receiptsIn, "log").map((r, idx) => {
+    else receipts = plainArrayValues(receiptsIn, "log", PLAIN_ARRAY_LOG_MAX).map((r, idx) => {
       try { return snapshotFreeze(r) as ApprovalReceipt; }
       catch (e) { problems.push(`receipt ${idx} malformed: ${errorText(e)}`);
         return null as unknown as ApprovalReceipt; }
@@ -192,7 +197,7 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
     // must degrade to a specific problem, not the outer catch that
     // resets head/counts/pinChecked (v0.7.5 reverse audit).
     let disclosedVals: unknown[] | null = null;
-    try { disclosedVals = plainArrayValues(pins.disclosedPayloads, "disclosedPayloads"); }
+    try { disclosedVals = plainArrayValues(pins.disclosedPayloads, "disclosedPayloads", PLAIN_ARRAY_LOG_MAX); }
     catch (e) { problems.push(`disclosedPayloads malformed: ${errorText(e)}`); }
     if (disclosedVals !== null && disclosedVals.length !== receipts.length)
       problems.push("disclosedPayloads length does not match log length");
@@ -311,9 +316,10 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
       if (r.verdict === "allow" && r.tier === 4) problems.push(`receipt ${i}: Tier 4 allow (unknown must halt)`);
       if (r.verdict === "halt_unknown" && r.tier !== 4) problems.push(`receipt ${i}: halt_unknown with tier ${r.tier}, expected 4`);
       // Pruning signals apply before the stateHash check.
-      if (r.prunedBurnHashes !== undefined && !isStringList(r.prunedBurnHashes))
+      const prunedBurn = r.prunedBurnHashes === undefined ? [] : stringListValues(r.prunedBurnHashes);
+      if (prunedBurn === null)
         problems.push(`receipt ${i}: prunedBurnHashes must be a list of hex64`);
-      for (const h of isStringList(r.prunedBurnHashes) ? r.prunedBurnHashes : []) {
+      for (const h of prunedBurn ?? []) {
         if (!isHex64(h)) { problems.push(`receipt ${i}: prunedBurnHashes entry not hex64`); continue; }
         const expiry = knownBurnExpiry.get(h);
         if (expiry !== undefined && Number.isSafeInteger(r.completedAt) && r.completedAt <= expiry)
@@ -322,13 +328,16 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
         tracked.presenterNonceHashes.delete(h);
         // Unknown hashes may be admin-nonce prunes (not tracked here).
       }
-      if (r.prunedSpendCommitments !== undefined && !isStringList(r.prunedSpendCommitments))
+      const prunedSpend = r.prunedSpendCommitments === undefined ? []
+        : stringListValues(r.prunedSpendCommitments);
+      if (prunedSpend === null)
         problems.push(`receipt ${i}: prunedSpendCommitments must be a list of hex64`);
-      for (const c of isStringList(r.prunedSpendCommitments) ? r.prunedSpendCommitments : []) {
+      // One filter rebuild, never indexOf+splice per prune (v0.7.6 RA:
+      // oldest-first front-splice is O(prunes x tracked)).
+      const pruneCounts = new Map<string, number>();
+      for (const c of prunedSpend ?? []) {
         if (!isHex64(c)) { problems.push(`receipt ${i}: prunedSpendCommitments entry not hex64`); continue; }
-        const idx = tracked.spendCommitments.indexOf(c);
-        if (idx < 0) problems.push(`receipt ${i}: pruned spend commitment was not tracked`);
-        else tracked.spendCommitments.splice(idx, 1);
+        pruneCounts.set(c, (pruneCounts.get(c) ?? 0) + 1);
         const ev = knownSpendByCommitment.get(c);
         if (ev && Number.isSafeInteger(r.completedAt)) {
           let maxWindowSec = 3600;
@@ -339,6 +348,17 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
           if (ev.at > r.completedAt - maxWindowSec * 1000)
             problems.push(`receipt ${i}: spend commitment pruned inside its window (unsafe pruning)`);
         }
+      }
+      if (pruneCounts.size > 0) {
+        const kept: string[] = [];
+        for (const c of tracked.spendCommitments) {
+          const n = pruneCounts.get(c) ?? 0;
+          if (n > 0) { if (n === 1) pruneCounts.delete(c); else pruneCounts.set(c, n - 1); }
+          else kept.push(c);
+        }
+        for (const c of pruneCounts.keys())
+          problems.push(`receipt ${i}: pruned spend commitment was not tracked`);
+        tracked.spendCommitments = kept;
       }
       const expectedStateHash = stateHashOfCommitments({
         approvalNonceHashes: [...tracked.approvalNonceHashes],
@@ -470,7 +490,7 @@ function checkPayloadHashes(r: ApprovalReceipt, i: number, problems: string[],
     problems.push(`receipt ${i}: modelOutputHash does not match disclosed proposal`);
   let evidenceHashes: string[] | null = null;
   try {
-    const evVals = plainArrayValues(payload.evidence ?? [], "disclosed evidence");
+    const evVals = plainArrayValues(payload.evidence ?? [], "disclosed evidence", PLAIN_ARRAY_INTAKE_MAX);
     evidenceHashes = evVals.map((e) => {
       if (!e || typeof e !== "object") throw new Error("evidence entry not an object");
       return (e as { hash?: unknown }).hash as string;
@@ -479,7 +499,7 @@ function checkPayloadHashes(r: ApprovalReceipt, i: number, problems: string[],
   if (evidenceHashes !== null) {
     let match = false;
     try { match = canonicalJson([...evidenceHashes].sort()) ===
-      canonicalJson(isStringList(r.evidenceHashes) ? [...r.evidenceHashes].sort() : []); }
+      canonicalJson([...(stringListValues(r.evidenceHashes) ?? [])].sort()); }
     catch { match = false; }
     if (!match) problems.push(`receipt ${i}: evidenceHashes mismatch with disclosed evidence`);
   }

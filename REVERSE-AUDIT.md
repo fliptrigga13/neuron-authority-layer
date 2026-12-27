@@ -300,3 +300,32 @@ callers capped). Observes kept: construction/hash helpers throw by
 design, verdict callers pre-validate or catch; consistently-lying
 proxies undetectable in JS as documented. Yard prototype, no live
 claim. Test counts in the v0.7.5 commit message / pack notes.
+
+## Gemini v0.7.5 verification + efficiency/maxLen reverse audit (v0.7.6)
+
+Gemini verified the v0.7.5 fixes pack: zero proven breaks, disclosedPayloads
+gap closed, 11 adjacent paths hardened, zero regressions. Two observed
+minors: isStringList called twice per receipt on pruned lists, and
+plainArrayValues callers without maxLen. Fixed: stringListValues computed
+once (also evidenceHashes), every plainArrayValues caller passes a budget
+(PLAIN_ARRAY_INTAKE_MAX 10k presented/intake, PLAIN_ARRAY_LOG_MAX 1M
+log/state; chainHashOf and runtimeRevokedApprovers use log bound so a
+deep policy chain or long revocation list is not falsely refused),
+regression pinned with oversized sparse arrays.
+
+Dedicated reverse-audit node, 3 passes. Proven and fixed: buildBatch
+Math.min/max/sha256 spreads RangeError at ~200k receipts (loops +
+incremental hash now); pruned-spend indexOf+splice front-prune quadratic
+(one count-map filter rebuild); capability subset every/includes quadratic
+at 10k lists (parent Set). Proven scale ceilings kept as observes, not
+cured by bounds: receipt snapshot intake budget (~10k nodes/262k chars)
+rejects receipts signalling >~4.1k pruned hashes and stateSnapshot lists
+of that size; initialState/checkpoint/bundle snapshot ceiling ~5k retained
+calls; verifyAutonomousReceipts whole-array snapshot rejects logs of a
+few hundred receipts; canonical stateHash node counting caps tracked
+state ~500k entries and state-file parse budget bricks retained receipts
+~16-20k without pruning; per-receipt stateHash recompute plus never-pruned
+calls is lifetime O(N^2 log N); raw state-file read has no byte cap before
+parse; aggregate multi-field budgets missing. 1M is an O(1) refusal bound
+for hostile arrays, never a supported-size claim. Yard prototype, no
+live claim. Test counts in the v0.7.6 commit message.

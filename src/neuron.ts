@@ -1,4 +1,5 @@
-import { canonicalJson, isCleanString, plainArrayValues, isHex64, parseAmount, sha256, snapshotFreeze, strictKeys } from "./canonical.ts";
+import { createHash } from "node:crypto";
+import { canonicalJson, isCleanString, plainArrayValues, PLAIN_ARRAY_LOG_MAX, isHex64, parseAmount, sha256, snapshotFreeze, strictKeys } from "./canonical.ts";
 import { DOMAINS, verifyDoc } from "./keys.ts";
 import type { Signed } from "./keys.ts";
 import type { CapabilityDoc } from "./capability.ts";
@@ -223,13 +224,19 @@ export function nextChain(prev: Buffer, batchIndex: number | bigint, b: BatchHea
 }
 export interface Batch extends BatchHeader { receipts: AnyReceipt[]; leaves: Buffer[]; file: string; }
 export function buildBatch(receiptsIn: AnyReceipt[]): Batch {
-  const receipts = plainArrayValues(receiptsIn, "buildBatch receipts") as AnyReceipt[];
+  const receipts = plainArrayValues(receiptsIn, "buildBatch receipts", PLAIN_ARRAY_LOG_MAX) as AnyReceipt[];
   if (receipts.length === 0) throw new Error("buildBatch: no receipts");
   const leaves = receipts.map(receiptLeaf); const file = JSON.stringify(receipts);
+  // Loops, never spreads (v0.7.6 RA: Math.min(...200k) RangeError).
+  let firstMs = Infinity, lastMs = -Infinity;
+  for (const r of receipts) {
+    if (r.startedAt < firstMs) firstMs = r.startedAt;
+    if (r.completedAt > lastMs) lastMs = r.completedAt;
+  }
+  const dh = createHash("sha256"); for (const leaf of leaves) dh.update(leaf);
   return { receipts, leaves, file, root: merkleRoot(leaves), leafCount: leaves.length,
-    firstAt: Math.floor(Math.min(...receipts.map((r) => r.startedAt)) / 1000),
-    lastAt: Math.floor(Math.max(...receipts.map((r) => r.completedAt)) / 1000),
-    dataHash: sha256(...leaves) };
+    firstAt: Math.floor(firstMs / 1000), lastAt: Math.floor(lastMs / 1000),
+    dataHash: dh.digest() };
 }
 export interface ReceiptProof { receipt: AnyReceipt; batchIndex: number; leafIndex: number; leafCount: number; proof: Buffer[]; root: Buffer; }
 export function proveReceipt(batch: Batch, batchIndex: number, leafIndex: number): ReceiptProof {
