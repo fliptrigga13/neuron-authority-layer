@@ -99,15 +99,20 @@ export function burnPlanForAllow(input: {
 export function windowSum(events: SpendEvent[], action: string | null,
   seconds: number, effectiveNow: number): bigint {
   let sum = 0n;
+  if (!Array.isArray(events)) return sum;
   for (const e of events) {
+    if (!e || typeof e !== "object") continue;
     if (action !== null && e.action !== action) continue;
-    if (e.at > effectiveNow - seconds * 1000) sum += parseAmount(e.amount) ?? 0n;
+    if (typeof e.at === "number" && e.at > effectiveNow - seconds * 1000)
+      sum += parseAmount(e.amount) ?? 0n;
   }
   return sum;
 }
 export function windowCount(events: SpendEvent[], action: string,
   seconds: number, effectiveNow: number): number {
-  return events.filter((e) => e.action === action && e.at > effectiveNow - seconds * 1000).length;
+  if (!Array.isArray(events)) return 0;
+  return events.filter((e) => e && typeof e === "object" && e.action === action &&
+    typeof e.at === "number" && e.at > effectiveNow - seconds * 1000).length;
 }
 
 /** Call-rate cap (precise spec, README "Decision spec"): explicit

@@ -3,8 +3,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync,
   statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
-  deepFreeze, errorText, hashJson, isCleanString, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys,
-} from "./canonical.ts";
+  deepFreeze, errorText, hashJson, isCleanString, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys, plainArrayValues } from "./canonical.ts";
 import {
   DOMAINS, cloneKeyPair, keyMaterialProblem, signDoc, signed, signedEnvelopeProblem, verifyDoc,
   type KeyPair, type Signed,
@@ -273,6 +272,18 @@ export interface Classification {
  * read => Tier 0. The gate's deriveTier can only raise this. */
 export function classifyAutoTier(policy: CompiledPolicy, proposal: Proposal,
   opts: { recipientNovel?: boolean } = {}): Classification {
+  // Verdict helper: malformed/hostile proposal halts at tier 4, never
+  // throws and never auto (v0.7.5 reverse audit).
+  try { return classifyAutoTierInner(policy, proposal, opts); }
+  catch { return { tier: 4, unknown: true, effects: [],
+    reason: "proposal malformed; unknown halts, never auto" }; }
+}
+function classifyAutoTierInner(policy: CompiledPolicy, proposal: Proposal,
+  opts: { recipientNovel?: boolean }): Classification {
+  if (!proposal || typeof proposal !== "object" || typeof proposal.tool !== "string" ||
+      typeof proposal.action !== "string")
+    return { tier: 4, unknown: true, effects: [],
+      reason: "proposal malformed; unknown halts, never auto" };
   const reg = policy.toolsByName.get(proposal.tool);
   if (!reg) return { tier: 4, unknown: true, effects: [],
     reason: `tool "${proposal.tool}" is not in the signed registry; unknown halts, never auto` };
@@ -318,11 +329,17 @@ export function classifyAutoTier(policy: CompiledPolicy, proposal: Proposal,
  * base(tier) + ceil(amount / amountUnit) points + novelty. */
 export function debitMilliFor(budget: BudgetParams, tier: 0 | 1 | 2,
   amount: bigint | undefined, recipientNovel: boolean): number {
+  try { return debitMilliForInner(budget, tier, amount, recipientNovel); }
+  catch { return Number.MAX_SAFE_INTEGER; } // malformed budget: fail-closed expensive
+}
+function debitMilliForInner(budget: BudgetParams, tier: 0 | 1 | 2,
+  amount: bigint | undefined, recipientNovel: boolean): number {
   const base = tier === 0 ? budget.baseDebitMilli.tier0
     : tier === 1 ? budget.baseDebitMilli.tier1 : budget.baseDebitMilli.tier2;
   let amountMilli = 0;
   if (amount !== undefined && amount > 0n) {
-    const unit = parseAmount(budget.amountUnitBaseUnits)!;
+    const unit = parseAmount(budget.amountUnitBaseUnits);
+    if (unit === null || unit === 0n) return Number.MAX_SAFE_INTEGER;
     const points = (amount + unit - 1n) / unit;
     amountMilli = points > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(points) * 1000;
   }
@@ -451,6 +468,14 @@ export interface EnvelopeDiff { widening: string[]; narrowing: string[]; }
  * an issuer-signed ack bound to old+new policy and envelope hashes. */
 export function diffAutonomousEnvelope(oldDoc: AutonomousEnvelopeDoc,
   newDoc: AutonomousEnvelopeDoc): EnvelopeDiff {
+  try { return diffAutonomousEnvelopeInner(oldDoc, newDoc); }
+  catch { return { widening: ["envelope doc malformed (treated as widening)"], narrowing: [] }; }
+}
+function diffAutonomousEnvelopeInner(oldDoc: AutonomousEnvelopeDoc,
+  newDoc: AutonomousEnvelopeDoc): EnvelopeDiff {
+  if (!oldDoc || !newDoc || typeof oldDoc !== "object" || typeof newDoc !== "object" ||
+      !oldDoc.budget || !newDoc.budget)
+    return { widening: ["envelope doc malformed (treated as widening)"], narrowing: [] };
   const widening: string[] = []; const narrowing: string[] = [];
   const W = (s: string) => widening.push(s); const N = (s: string) => narrowing.push(s);
   if (newDoc.agentId !== oldDoc.agentId) W("agentId changed");
@@ -2538,9 +2563,10 @@ export class AutonomousGateway {
    * across a sequence, session-minted presenter proof when none is
    * presented, and gate-clock vs simulation-time differences. Without
    * presented material only the autonomous layer is projected. */
-  simulate(items: SimulateItem[]): SimulateResult {
-    if (!Array.isArray(items))
-      throw new AutonomousError("simulate items must be a list (malformed simulation input refused, no state touched)");
+  simulate(itemsIn: SimulateItem[]): SimulateResult {
+    let items: SimulateItem[];
+    try { items = plainArrayValues(itemsIn, "simulate items") as SimulateItem[]; }
+    catch { throw new AutonomousError("simulate items must be a list (plain list only; malformed simulation input refused, no state touched)"); }
     this.#syncRead();
     const stateHashBefore = this.stateHash();
     const l = this.#ledger;
@@ -3261,7 +3287,8 @@ export class AutonomousGateway {
    * does not top up available beyond refill). */
   installEnvelope(next: CompiledEnvelope,
     ack?: Signed<AutonomousWideningAckDoc>): { ok: boolean; reason: string } {
-    return this.#withStore(() => this.#installEnvelope(next, ack));
+    try { return this.#withStore(() => this.#installEnvelope(next, ack)); }
+    catch (e) { return { ok: false, reason: `install refused: ${errorText(e)}` }; }
   }
   #installEnvelope(next: CompiledEnvelope,
     ack?: Signed<AutonomousWideningAckDoc>): { ok: boolean; reason: string } {
@@ -3659,6 +3686,18 @@ export function verifyAutonomousReceipts(receiptsIn: AutoReceipt[],
       initialAvailableMilli: number };
     /** Round 3 pruning checkpoint the retained log chains from. */
     checkpoint?: ReceiptCheckpoint }): AutoLogCheck {
+  try { return verifyAutonomousReceiptsInner(receiptsIn, opts); }
+  catch (e) { return { ok: false,
+    problems: [`receipt log verification failed closed: ${errorText(e)}`],
+    warnings: [], receiptCount: 0, headHash: "0".repeat(64), totalDebitMilli: 0,
+    finalBudgetAvailableMilli: null }; }
+}
+function verifyAutonomousReceiptsInner(receiptsIn: AutoReceipt[],
+  opts: Parameters<typeof verifyAutonomousReceipts>[1]): AutoLogCheck {
+  if (!opts || typeof opts !== "object")
+    return { ok: false, problems: ["verifier opts missing/malformed"], warnings: [],
+      receiptCount: 0, headHash: "0".repeat(64), totalDebitMilli: 0,
+      finalBudgetAvailableMilli: null };
   const problems: string[] = [];
   let receipts: AutoReceipt[] = [];
   try { receipts = snapshotFreeze(receiptsIn) as AutoReceipt[]; }

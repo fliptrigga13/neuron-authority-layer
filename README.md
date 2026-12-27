@@ -94,7 +94,24 @@ read-only authority to pay/send; signature binding lie; hole collision
 data descriptors by index loop, sparse length budgeted) now guards
 deepFreeze, canonicalJson, snapshotFreeze, and raw-map entry points
 (verify log/disclosed/spendEvents, buildBatch, chain/evidence hashes);
-strictKeys refuses class instances and accessor fields.
+strictKeys refuses class instances and accessor fields. v0.7.5: Gemini
+verified both v0.7.4 fixes closed, zero proven breaks, one observed
+throw-vs-verdict gap (verifyApprovalLog disclosedPayloads plainArrayValues
+unguarded; outer catch failed closed but reset head/counts/pinChecked).
+Guarded with specific problem + regression. A dedicated reverse-audit
+node then ran 3 passes on adjacent throws (160+ probes) and proved the
+same class in leaf verdict helpers lacking their callers' outer catch:
+strictKeys proxy traps (checkEvidence/signedEnvelopeProblem/
+policyStateShapeProblem), validateNeuronReceipt getter reads,
+capabilityCovers/isNarrowing includes-lies and malformed maxAmount,
+checkReceiptProof throws, verifyAutonomousReceipts escapes,
+classifyAutoTier/debitMilliFor/diff*/windowSum malformed throws,
+installEnvelope null escape, simulate subclass projection. All fixed
+fail-closed with regressions; verdict-quality minors fixed too
+(verifyBundle/verifyApprovalLog specific problems, gate certificateHash
+guard so unhashable certs still commit a signed receipt, compilePolicy
+PolicyError on float ages, plainArrayValues length budget before the
+descriptor loop).
 Trust boundaries: `THREAT_MODEL.md`.
 That is determinism evidence on synthetic cases, not battle proof,
 not independent verification of this final build, and not a security

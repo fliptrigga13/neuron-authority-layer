@@ -1292,6 +1292,12 @@ export class ApprovalGate {
     try { if (proposal) argsHash = hashJson(proposal.args); } catch { /* genesis */ }
     let presentationHash = GENESIS;
     try { presentationHash = presentationHashOf(presented); } catch { /* genesis */ }
+    // Unhashable certificate (float/CR field) must still commit a signed
+    // receipt; an unguarded hashJson here threw into internal_halt with
+    // no receipt and bypassed the refusal counter (v0.7.5 RA).
+    let certificateHash: string | undefined;
+    try { if (presented.certificate) certificateHash = hashJson(presented.certificate); }
+    catch { certificateHash = GENESIS; }
     const evidence = Array.isArray(presented.evidence) ? presented.evidence : [];
     const prunedBurnHashes = [...state.pendingPrunedBurnHashes];
     const prunedSpendCommitments = [...state.pendingPrunedSpendCommitments];
@@ -1312,7 +1318,7 @@ export class ApprovalGate {
       verdict, tier, reason, reasonCode, payloadHash, argsHash,
       policyHash: this.#policy.policyHash, presentationHash,
       ...(extra.capabilityHash ? { capabilityHash: extra.capabilityHash } : {}),
-      ...(presented.certificate ? { certificateHash: hashJson(presented.certificate) } : {}),
+      ...(certificateHash ? { certificateHash } : {}),
       evidenceHashes: evidence.map((e) => e?.hash).filter((h): h is string => typeof h === "string").sort(),
       allowanceHash: this.allowanceHash(state, typeof proposal?.action === "string" ? proposal.action : "", now),
       ...(extra.approver ? { approver: extra.approver } : {}),

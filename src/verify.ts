@@ -188,16 +188,24 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
   // Disclosed payloads: aligned, snapshot-frozen, hash-checked per receipt.
   let disclosed: (AuditPayload | null)[] | undefined;
   if (pins.disclosedPayloads !== undefined) {
-    if (!Array.isArray(pins.disclosedPayloads))
-      problems.push("disclosedPayloads must be a list aligned with receipts");
-    else if (pins.disclosedPayloads.length !== receipts.length)
+    // plainArrayValues before any .length read: a proxy-array length trap
+    // must degrade to a specific problem, not the outer catch that
+    // resets head/counts/pinChecked (v0.7.5 reverse audit).
+    let disclosedVals: unknown[] | null = null;
+    try { disclosedVals = plainArrayValues(pins.disclosedPayloads, "disclosedPayloads"); }
+    catch (e) { problems.push(`disclosedPayloads malformed: ${errorText(e)}`); }
+    if (disclosedVals !== null && disclosedVals.length !== receipts.length)
       problems.push("disclosedPayloads length does not match log length");
-    else {
-      disclosed = plainArrayValues(pins.disclosedPayloads, "disclosedPayloads").map((d, idx) => {
-        if (d === null) return null;
-        try { return snapshotFreeze(d) as AuditPayload; }
-        catch (e) { problems.push(`disclosed payload ${idx} malformed: ${errorText(e)}`); return null; }
-      });
+    else if (disclosedVals !== null) {
+      try {
+        disclosed = disclosedVals.map((d, idx) => {
+          if (d === null) return null;
+          try { return snapshotFreeze(d) as AuditPayload; }
+          catch (e) { problems.push(`disclosed payload ${idx} malformed: ${errorText(e)}`); return null; }
+        });
+      } catch (e) {
+        problems.push(`disclosedPayloads malformed: ${errorText(e)}`);
+      }
     }
   }
 
@@ -303,7 +311,9 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
       if (r.verdict === "allow" && r.tier === 4) problems.push(`receipt ${i}: Tier 4 allow (unknown must halt)`);
       if (r.verdict === "halt_unknown" && r.tier !== 4) problems.push(`receipt ${i}: halt_unknown with tier ${r.tier}, expected 4`);
       // Pruning signals apply before the stateHash check.
-      for (const h of r.prunedBurnHashes ?? []) {
+      if (r.prunedBurnHashes !== undefined && !isStringList(r.prunedBurnHashes))
+        problems.push(`receipt ${i}: prunedBurnHashes must be a list of hex64`);
+      for (const h of isStringList(r.prunedBurnHashes) ? r.prunedBurnHashes : []) {
         if (!isHex64(h)) { problems.push(`receipt ${i}: prunedBurnHashes entry not hex64`); continue; }
         const expiry = knownBurnExpiry.get(h);
         if (expiry !== undefined && Number.isSafeInteger(r.completedAt) && r.completedAt <= expiry)
@@ -312,7 +322,9 @@ function verifyApprovalLogInner(receiptsIn: unknown, policy: CompiledPolicy,
         tracked.presenterNonceHashes.delete(h);
         // Unknown hashes may be admin-nonce prunes (not tracked here).
       }
-      for (const c of r.prunedSpendCommitments ?? []) {
+      if (r.prunedSpendCommitments !== undefined && !isStringList(r.prunedSpendCommitments))
+        problems.push(`receipt ${i}: prunedSpendCommitments must be a list of hex64`);
+      for (const c of isStringList(r.prunedSpendCommitments) ? r.prunedSpendCommitments : []) {
         if (!isHex64(c)) { problems.push(`receipt ${i}: prunedSpendCommitments entry not hex64`); continue; }
         const idx = tracked.spendCommitments.indexOf(c);
         if (idx < 0) problems.push(`receipt ${i}: pruned spend commitment was not tracked`);
@@ -388,7 +400,10 @@ function checkAllowHashOnly(r: ApprovalReceipt, i: number, policy: CompiledPolic
   if (!reg) problems.push(`receipt ${i}: tool not in signed registry`);
   else {
     if (reg.action !== r.action) problems.push(`receipt ${i}: tool/action registry mismatch`);
-    if (canonicalJson(r.effectiveEffects) !== canonicalJson(reg.effects))
+    let effectsMatch = false;
+    try { effectsMatch = canonicalJson(r.effectiveEffects) === canonicalJson(reg.effects); }
+    catch { effectsMatch = false; }
+    if (!effectsMatch)
       problems.push(`receipt ${i}: effectiveEffects do not match signed registry`);
     if (!reg.effects.includes(r.effect as never))
       problems.push(`receipt ${i}: claimed effect not in signed registry effects`);
@@ -431,12 +446,14 @@ function checkPayloadHashes(r: ApprovalReceipt, i: number, problems: string[],
   if (strict) { problems.push(strict); return; }
   const p = payload.proposal;
   if (!p || typeof p !== "object") { problems.push(`receipt ${i}: disclosed payload proposal missing`); return; }
-  if (actionHashOf(p) !== r.payloadHash)
-    problems.push(`receipt ${i}: disclosed proposal does not hash to payloadHash`);
+  try { if (actionHashOf(p) !== r.payloadHash)
+    problems.push(`receipt ${i}: disclosed proposal does not hash to payloadHash`); }
+  catch { problems.push(`receipt ${i}: disclosed proposal unhashable`); }
   try { if (hashJson(p.args) !== r.argsHash) problems.push(`receipt ${i}: disclosed args do not hash to argsHash`); }
   catch { problems.push(`receipt ${i}: disclosed args unhashable`); }
-  if (presentationHashOf(payload) !== r.presentationHash)
-    problems.push(`receipt ${i}: disclosed presentation does not hash to presentationHash`);
+  try { if (presentationHashOf(payload) !== r.presentationHash)
+    problems.push(`receipt ${i}: disclosed presentation does not hash to presentationHash`); }
+  catch { problems.push(`receipt ${i}: disclosed presentation unhashable`); }
   if (p.agentId !== r.agentId || p.callId !== r.callId || p.tool !== r.tool ||
       p.action !== r.action || p.effect !== r.effect)
     problems.push(`receipt ${i}: receipt metadata does not match disclosed proposal`);
@@ -451,11 +468,28 @@ function checkPayloadHashes(r: ApprovalReceipt, i: number, problems: string[],
   hashField(p.mint, "mintHash", "mint");
   if ((p.modelReceipt?.outputHash ?? undefined) !== r.modelOutputHash)
     problems.push(`receipt ${i}: modelOutputHash does not match disclosed proposal`);
-  const evidence = payload.evidence ?? [];
-  if (canonicalJson(evidence.map((e) => e.hash).sort()) !== canonicalJson([...(r.evidenceHashes ?? [])].sort()))
-    problems.push(`receipt ${i}: evidenceHashes mismatch with disclosed evidence`);
-  if (payload.certificate && r.certificateHash !== hashJson(payload.certificate))
-    problems.push(`receipt ${i}: certificateHash mismatch with disclosed certificate`);
+  let evidenceHashes: string[] | null = null;
+  try {
+    const evVals = plainArrayValues(payload.evidence ?? [], "disclosed evidence");
+    evidenceHashes = evVals.map((e) => {
+      if (!e || typeof e !== "object") throw new Error("evidence entry not an object");
+      return (e as { hash?: unknown }).hash as string;
+    });
+  } catch { problems.push(`receipt ${i}: disclosed evidence malformed`); }
+  if (evidenceHashes !== null) {
+    let match = false;
+    try { match = canonicalJson([...evidenceHashes].sort()) ===
+      canonicalJson(isStringList(r.evidenceHashes) ? [...r.evidenceHashes].sort() : []); }
+    catch { match = false; }
+    if (!match) problems.push(`receipt ${i}: evidenceHashes mismatch with disclosed evidence`);
+  }
+  if (payload.certificate) {
+    let certHash: string | null = null;
+    try { certHash = hashJson(payload.certificate); } catch { certHash = null; }
+    if (certHash === null) problems.push(`receipt ${i}: disclosed certificate unhashable`);
+    else if (r.certificateHash !== certHash)
+      problems.push(`receipt ${i}: certificateHash mismatch with disclosed certificate`);
+  }
   if (!payload.certificate && r.certificateHash !== undefined)
     problems.push(`receipt ${i}: certificateHash present but no disclosed certificate`);
 }
@@ -868,8 +902,11 @@ function verifyBundleInner(bundleIn: unknown, pinsIn: BundlePins | null): Bundle
   for (const k of keys) {
     if (k === "prevReceiptHash" || k === "signatureHex" || k === "checkerPublicKeyHex" ||
         k === "receiptMark") continue;
-    const a = reproduced[k] === undefined ? null : canonicalJson(reproduced[k]);
-    const b = carried[k] === undefined ? null : canonicalJson(carried[k]);
+    let a: string | null, b: string | null;
+    try { a = reproduced[k] === undefined ? null : canonicalJson(reproduced[k]); }
+    catch { a = "<unhashable>"; }
+    try { b = carried[k] === undefined ? null : canonicalJson(carried[k]); }
+    catch { b = "<unhashable>"; }
     if (a !== b) problems.push(`receipt field "${k}" mismatch: bundle ${b} reproduced ${a}`);
   }
   return { ok: problems.length === 0, problems, reproducedVerdict: result.verdict,

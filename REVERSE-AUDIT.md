@@ -256,3 +256,47 @@ refused at canonical/snapshot); cross-realm arrays refused fail-closed
 (no in-repo caller); proxy traps remain out of scope as documented.
 263/263 tests x3 offline (262 pass + 1 CI-workflow skip in a tree
 without .github/workflows/ci.yml), demo exit 0.
+
+## Gemini v0.7.4 verification + adjacent-throw reverse audit (v0.7.5)
+
+Gemini verified the v0.7.4 fixes pack: zero proven breaks, both fixes
+closed, one observed minor gap: plainArrayValues unguarded on
+pins.disclosedPayloads in verifyApprovalLog (src/verify.ts) — a
+non-plain/sparse disclosedPayloads threw to the outer fail-closed catch
+(ok=false but headHash genesis, counts reset, pinChecked false) instead
+of a specific verdict problem. Fixed exactly as Gemini suggested
+(try/catch -> "disclosedPayloads malformed"), regression pinned
+(subclass + sparse, pinChecked/head preserved).
+
+A dedicated reverse-audit node then ran three passes on the adjacent
+throw class (104 + 56 + minimal-repro probes, runnable, offline).
+Composed paths held (gate.evaluate, plugin, autonomous
+evaluate/execute/revoke/delegate, verifyCapabilityChain,
+verifyAnchorPin). Proven escapes lived in leaf verdict helpers without
+their callers' outer catch. Major, all fixed fail-closed with
+regressions in test/gemini-audit.test.ts: strictKeys itself threw on
+proxy/revoked-proxy traps, inherited by checkEvidence (plus evil-toString
+kind, opts getter), signedEnvelopeProblem, policyStateShapeProblem
+(plus every-lie false shape-ok); validateNeuronReceipt read fields
+before strictKeys (getter/proxy throws); capabilityCovers returned true
+on subclass/string includes-lies and malformed maxAmount, isNarrowing
+subset-lie returned null; checkReceiptProof threw instead of false;
+verifyAutonomousReceipts had no outer catch (float receipt, null opts,
+anchorPin getter escaped); classifyAutoTier threw on null/getter
+proposal, siblings debitMilliFor/diffPolicy/diffAutonomousEnvelope/
+windowSum threw on malformed input; installEnvelope(null) TypeError
+escaped {ok,reason}; simulate accepted subclass items and projected
+allow. Minor verdict-quality, also fixed: verifyBundle generic-only
+problems on float fields; verifyApprovalLog per-receipt generic +
+stateHash cascade, pruned-list and effectiveEffects guards,
+disclosedPayloads proxy-length trap; gate finish certificateHash
+unguarded (unhashable cert -> internal_halt, no committed receipt,
+refusal-counter bypass) now genesis-guarded like payload/presentation
+hashes; compilePolicy raw Error instead of PolicyError on signed float
+approval/evidence ages and throwing trustedIssuers.get;
+plainArrayValues length budget checked before the descriptor loop
+(huge dense arrays refused O(1), snapshot/canonical/evidence/chain
+callers capped). Observes kept: construction/hash helpers throw by
+design, verdict callers pre-validate or catch; consistently-lying
+proxies undetectable in JS as documented. Yard prototype, no live
+claim. Test counts in the v0.7.5 commit message / pack notes.

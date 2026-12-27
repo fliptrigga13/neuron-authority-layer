@@ -161,7 +161,7 @@ test("plain-array fence: subclass/map-lie refused in canonicalJson and snapshotF
   assert.throws(() => canonicalJson(acc), /accessor index refused/);
   assert.equal(getterCalls, 0);
   // Sparse length counts against budget before encoding.
-  assert.throws(() => canonicalJson(new Array(1_000_001)), /extra\/hidden fields refused|too many nodes/);
+  assert.throws(() => canonicalJson(new Array(1_000_001)), /extra\/hidden fields refused|too many nodes|array too long/);
   // Snapshot output is plain, frozen, no retained mutable refs.
   const src = [{ amount: "1" }];
   const snap = snapshotFreeze(src) as { amount: string }[];
@@ -187,4 +187,77 @@ test("plain-array fence: buildBatch refuses map-lie receipts (v0.7.4 RA F4)", as
   evil.push({ kind: "tool", agentId: "a", callId: "c", startedAt: 1, completedAt: 2,
     tool: "t", argsHash: "0".repeat(64), resultHash: "0".repeat(64), ok: true });
   assert.throws(() => buildBatch(evil as never), /non-plain array refused/);
+});
+
+test("verifyApprovalLog returns ok=false instead of throwing on non-plain disclosedPayloads (Gemini v0.7.4 audit)", async () => {
+  const { verifyApprovalLog } = await import("../src/verify.ts");
+  const { makeHeadPin } = await import("../src/neuron.ts");
+  const f = fixture();
+  f.gate.evaluate(f.pay("200000"), { capabilityChain: f.chain }); // tier1 allow, 1 receipt
+  const pins = { pin: makeHeadPin(f.gate.receipts),
+    pinnedCheckerPublicKeyHex: f.checker.publicKeyHex, pinnedPolicyHash: f.policy.policyHash };
+  class Evil extends Array {}
+  const evil = new Evil(); evil.push(null);
+  const res = verifyApprovalLog(f.gate.receipts, f.policy,
+    { ...pins, disclosedPayloads: evil as never });
+  assert.equal(res.ok, false);
+  assert.match(res.problems.join(" "), /disclosedPayloads malformed/);
+  // Verdict quality preserved: pin still checked, head/counts not reset
+  // by the outer fail-closed catch.
+  assert.equal(res.pinChecked, true);
+  assert.notEqual(res.headHash, "0".repeat(64));
+  // Sparse disclosedPayloads of matching length: same verdict path.
+  const sparse = new Array(1) as never;
+  const res2 = verifyApprovalLog(f.gate.receipts, f.policy,
+    { ...pins, disclosedPayloads: sparse });
+  assert.equal(res2.ok, false);
+  assert.match(res2.problems.join(" "), /disclosedPayloads malformed/);
+  assert.equal(res2.pinChecked, true);
+});
+
+test("adjacent throws: verdict helpers fail closed, never throw (v0.7.5 RA)", async () => {
+  const { checkEvidence } = await import("../src/evidence.ts");
+  const { signedEnvelopeProblem: sep } = await import("../src/keys.ts");
+  const { validateNeuronReceipt, checkReceiptProof } = await import("../src/neuron.ts");
+  const { capabilityCovers, isNarrowing } = await import("../src/capability.ts");
+  const { policyStateShapeProblem } = await import("../src/store.ts");
+  const { classifyAutoTier, debitMilliFor, diffAutonomousEnvelope, verifyAutonomousReceipts } =
+    await import("../src/autonomous.ts");
+  const { diffPolicy } = await import("../src/policy.ts");
+  const { windowSum } = await import("../src/decision.ts");
+  const f = fixture();
+  const { proxy, revoke } = Proxy.revocable({}, {}); revoke();
+  assert.equal(checkEvidence(proxy as never, f.policy, 2, 0).status, "malformed");
+  assert.equal(typeof sep(proxy, "d", "env"), "string");
+  const evilKind = { kind: { toString() { throw new Error("evil"); } } };
+  assert.equal(checkEvidence(evilKind as never, f.policy, 2, 0).status, "malformed");
+  let getterCalls = 0;
+  const getterReceipt = {};
+  Object.defineProperty(getterReceipt, "v", { enumerable: true, get() { getterCalls++; return 1; } });
+  assert.match(validateNeuronReceipt(getterReceipt) ?? "", /not plain data/);
+  assert.equal(getterCalls, 0);
+  assert.equal(checkReceiptProof(null as never), false);
+  class Evil extends Array { override includes(): boolean { return true; } }
+  const evilActions = new Evil(); evilActions.push("read");
+  const leaf = { actions: evilActions, maxAmount: "abc" } as never;
+  assert.equal(capabilityCovers(leaf, { action: "send_message", tool: "t", effects: [],
+    recipientApplicable: false, mintApplicable: false, amountApplicable: true,
+    amount: 0n }), false);
+  const parent = { id: "p", policyHash: "h", actions: ["read"], maxAmount: "10",
+    notBefore: 0, expiresAt: 10, tierCeiling: 1, delegationDepthRemaining: 2 } as never;
+  const child = { id: "c", parentId: "p", policyHash: "h", actions: evilActions,
+    maxAmount: "10", notBefore: 0, expiresAt: 10, tierCeiling: 1,
+    delegationDepthRemaining: 1 } as never;
+  assert.match(isNarrowing(parent, child) ?? "", /widens actions/);
+  const evilList = new Evil(); evilList.push(42);
+  assert.match(policyStateShapeProblem({ nonces: evilList }) ?? "", /list of strings/);
+  assert.equal(classifyAutoTier(f.policy, null as never).tier, 4);
+  assert.equal(debitMilliFor({ amountUnitBaseUnits: "abc" } as never, 1, 5n, false),
+    Number.MAX_SAFE_INTEGER);
+  assert.ok(diffAutonomousEnvelope(null as never, null as never).widening.length > 0);
+  assert.ok(diffPolicy(null as never, null as never).widening.length > 0);
+  assert.equal(windowSum([null] as never, null, 60, 1000), 0n);
+  assert.equal(verifyAutonomousReceipts([], null as never).ok, false);
+  assert.equal(verifyAutonomousReceipts([{ x: 1.5 }] as never,
+    { checkerPublicKeyHex: "0".repeat(64) }).ok, false);
 });

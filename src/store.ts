@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ApprovalReceipt } from "./neuron.ts";
 import { DOMAINS, cloneKeyPair, keyMaterialProblem, signDoc, verifyDoc, type KeyPair, type Signed } from "./keys.ts";
-import { errorText, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys } from "./canonical.ts";
+import { errorText, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys, plainArrayValues } from "./canonical.ts";
 import type { AdminDoc } from "./gate.ts";
 
 /** Pluggable atomic authority store, Round 3.
@@ -135,16 +135,27 @@ const POLICY_STATE_KEYS = ["nonces","certNonces","calls","presenterNonces","admi
   "successorClaim","sealedBySuccessor","freshStartAckHash","recoveryFloorMs",
   "refusalWindowStart","refusalCount"] as const;
 export function policyStateShapeProblem(partial: unknown): string | null {
+  try { return policyStateShapeProblemInner(partial); }
+  catch { return "policy state is not plain data (strict schema)"; }
+}
+function policyStateShapeProblemInner(partial: unknown): string | null {
   if (partial === undefined) return null;
   const strict = strictKeys(partial, POLICY_STATE_KEYS, "policy state");
   if (strict) return strict;
   const s = partial as Record<string, unknown>;
-  for (const f of STRING_LIST_FIELDS)
-    if (s[f] !== undefined && (!Array.isArray(s[f]) || !(s[f] as unknown[]).every((x) => typeof x === "string")))
+  for (const f of STRING_LIST_FIELDS) {
+    if (s[f] === undefined) continue;
+    let vals: unknown[];
+    try { vals = plainArrayValues(s[f], `policy state ${f}`); }
+    catch { return `policy state ${f} must be a list of strings`; }
+    if (!vals.every((x) => typeof x === "string"))
       return `policy state ${f} must be a list of strings`;
+  }
   if (s.spendEvents !== undefined) {
-    if (!Array.isArray(s.spendEvents)) return "policy state spendEvents malformed";
-    for (const e of s.spendEvents as unknown[]) {
+    let spendEvents: unknown[];
+    try { spendEvents = plainArrayValues(s.spendEvents, "policy state spendEvents"); }
+    catch { return "policy state spendEvents malformed"; }
+    for (const e of spendEvents) {
       if (strictKeys(e, ["action","amount","at","callKey"], "policy state spendEvent"))
         return "policy state spendEvents malformed (strict schema)";
       const ev = e as SpendEvent;
@@ -153,9 +164,13 @@ export function policyStateShapeProblem(partial: unknown): string | null {
         return "policy state spendEvents malformed";
     }
   }
-  if (s.receipts !== undefined && (!Array.isArray(s.receipts) ||
-      !(s.receipts as unknown[]).every((r) => r && typeof r === "object" && !Array.isArray(r))))
-    return "policy state receipts must be a list of objects";
+  if (s.receipts !== undefined) {
+    let receipts: unknown[];
+    try { receipts = plainArrayValues(s.receipts, "policy state receipts"); }
+    catch { return "policy state receipts must be a list of objects"; }
+    if (!receipts.every((r) => r && typeof r === "object" && !Array.isArray(r)))
+      return "policy state receipts must be a list of objects";
+  }
   if (s.paused !== undefined && typeof s.paused !== "boolean") return "policy state paused must be boolean";
   if (s.initialized !== undefined && typeof s.initialized !== "boolean") return "policy state initialized must be boolean";
   if (s.highWaterMs !== undefined && (!Number.isSafeInteger(s.highWaterMs) || (s.highWaterMs as number) < 0))

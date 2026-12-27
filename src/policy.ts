@@ -119,7 +119,9 @@ export function compilePolicy(signedPolicy: Signed<PolicyDoc>, trustedIssuers: {
   const doc = env!.doc;
   strict(doc, POLICY_KEYS, "policy doc");
   if (!isCleanString(doc.issuer)) bad("policy issuer must be a clean string");
-  const trusted = trustedIssuers.get(doc.issuer);
+  let trusted: string | undefined;
+  try { trusted = trustedIssuers.get(doc.issuer); }
+  catch { bad("trusted issuers lookup failed"); }
   if (!trusted) bad(`untrusted policy issuer: ${doc.issuer}`);
   if (env!.signer !== doc.issuer) bad("policy signer label does not match issuer");
   if (env!.publicKeyHex !== trusted) bad("policy signer key is not the trusted issuer key");
@@ -135,13 +137,14 @@ export function compilePolicy(signedPolicy: Signed<PolicyDoc>, trustedIssuers: {
     bad("allowReadWithoutCapability must be boolean");
   if (!Number.isInteger(doc.maxDelegationDepth) || doc.maxDelegationDepth < 0 || doc.maxDelegationDepth > 16)
     bad("maxDelegationDepth must be an integer 0..16");
-  if (!Number.isFinite(doc.approvalMaxAgeMs) || doc.approvalMaxAgeMs <= 0 || doc.approvalMaxAgeMs > 86_400_000)
+  if (!Number.isSafeInteger(doc.approvalMaxAgeMs) || doc.approvalMaxAgeMs <= 0 || doc.approvalMaxAgeMs > 86_400_000)
     bad("approvalMaxAgeMs must be in (0, 1 day]");
   if (!isHex64(doc.checkerPublicKeyHex)) bad("checkerPublicKeyHex must be hex64");
   if (doc.checkerPublicKeyHex === trusted) bad("checker key must differ from issuer key (separation of duties)");
   const ev = doc.evidence;
   strict(ev, ["tier2MaxAgeMs","tier3MaxAgeMs","requiredTier2","requiredTier3"], "evidence policy");
-  if (!(ev.tier2MaxAgeMs > 0) || !(ev.tier3MaxAgeMs > 0)) bad("evidence max ages must be positive");
+  if (!Number.isSafeInteger(ev.tier2MaxAgeMs) || !Number.isSafeInteger(ev.tier3MaxAgeMs) ||
+      !(ev.tier2MaxAgeMs > 0) || !(ev.tier3MaxAgeMs > 0)) bad("evidence max ages must be positive safe integers");
   if (ev.tier3MaxAgeMs > ev.tier2MaxAgeMs) bad("tier3 evidence max age cannot exceed tier2");
   for (const [label, kinds] of [["requiredTier2", ev.requiredTier2], ["requiredTier3", ev.requiredTier3]] as const) {
     if (!Array.isArray(kinds)) bad(`evidence.${label} must be a list`);
@@ -334,8 +337,11 @@ export function compilePolicy(signedPolicy: Signed<PolicyDoc>, trustedIssuers: {
       bad(`forbid ${f.id}: no matcher (would forbid everything; say so explicitly with effect or action)`);
   }
   try { deepFreeze(doc); } catch (e) { bad(`policy doc not plain data: ${errorText(e)}`); }
+  let policyHash: string;
+  try { policyHash = hashJson(doc); }
+  catch (e) { bad(`policy doc not canonically hashable: ${errorText(e)}`); }
   return Object.freeze({
-    doc, policyHash: hashJson(doc), issuerPublicKeyHex: trusted!,
+    doc, policyHash: policyHash!, issuerPublicKeyHex: trusted!,
     rulesByAction: new FrozenLookup(rulesByAction),
     approversByName: new FrozenLookup(approversByName),
     agentsById: new FrozenLookup(agentsById),
@@ -378,6 +384,12 @@ function listWidened(oldL?: string[], newL?: string[]): boolean {
   return newL.some((x) => !oldL.includes(x));
 }
 export function diffPolicy(oldDoc: PolicyDoc, newDoc: PolicyDoc): PolicyDiff {
+  try { return diffPolicyInner(oldDoc, newDoc); }
+  catch { return { widening: ["policy doc malformed (treated as widening)"], narrowing: [] }; }
+}
+function diffPolicyInner(oldDoc: PolicyDoc, newDoc: PolicyDoc): PolicyDiff {
+  if (!oldDoc || !newDoc || typeof oldDoc !== "object" || typeof newDoc !== "object")
+    return { widening: ["policy doc malformed (treated as widening)"], narrowing: [] };
   const widening: string[] = []; const narrowing: string[] = [];
   const W = (s: string) => widening.push(s); const N = (s: string) => narrowing.push(s);
   if (newDoc.issuer !== oldDoc.issuer) W("issuer changed");

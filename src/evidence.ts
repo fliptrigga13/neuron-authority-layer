@@ -33,7 +33,7 @@ export function evidenceFromNeuronReceipt(receipt: NeuronReceipt, expiresAt: num
 }
 /** Full-commitment hash set: metadata swaps change the binding. */
 export const evidenceHashOf = (evidence: EvidenceCommitment[] = []): string =>
-  hashJson(plainArrayValues(evidence, "evidence").map((e) => hashJson(e)).sort());
+  hashJson(plainArrayValues(evidence, "evidence", 10000).map((e) => hashJson(e)).sort());
 
 export type EvidenceVerdict =
   | { status: "ok" }
@@ -45,10 +45,18 @@ export type EvidenceVerdict =
 export function checkEvidence(ev: EvidenceCommitment, policy: CompiledPolicy,
   tier: 0 | 1 | 2 | 3, now: number,
   opts: { runtimeRevokedApprovers?: readonly string[] } = {}): EvidenceVerdict {
+  // Verdict API: hostile evidence/opts/policy shapes return malformed,
+  // never throw (v0.7.5 reverse audit, adjacent-throw pass).
+  try { return checkEvidenceInner(ev, policy, tier, now, opts); }
+  catch { return { status: "malformed", reason: "evidence commitment is not plain data (strict schema)" }; }
+}
+function checkEvidenceInner(ev: EvidenceCommitment, policy: CompiledPolicy,
+  tier: 0 | 1 | 2 | 3, now: number,
+  opts: { runtimeRevokedApprovers?: readonly string[] }): EvidenceVerdict {
   const strict = strictKeys(ev, EVIDENCE_KEYS, "evidence commitment");
   if (strict) return { status: "malformed", reason: strict };
   if (!["model","tool","payment","memory","data"].includes(ev.kind))
-    return { status: "malformed", reason: `unknown evidence kind ${String(ev.kind)}` };
+    return { status: "malformed", reason: `unknown evidence kind ${typeof ev.kind === "string" ? ev.kind : "?"}` };
   if (!isHex64(ev.hash)) return { status: "malformed", reason: `${ev.kind} evidence hash must be hex64` };
   if (!isCleanString(ev.source)) return { status: "malformed", reason: `${ev.kind} evidence source missing/unclean` };
   if (!Number.isSafeInteger(ev.issuedAt) || !Number.isSafeInteger(ev.expiresAt) || !(ev.expiresAt > ev.issuedAt))
@@ -75,7 +83,10 @@ export function checkEvidence(ev: EvidenceCommitment, policy: CompiledPolicy,
   if (ev.kind === "memory") {
     if (!ev.approvedBy || !policy.approversByName.has(ev.approvedBy) || policy.approversByName.get(ev.approvedBy)!.revoked)
       return { status: "stale", reason: "memory evidence lacks approval by a named non-revoked policy approver" };
-    if ((opts.runtimeRevokedApprovers ?? []).includes(ev.approvedBy))
+    let runtimeRevoked: unknown[] = [];
+    try { runtimeRevoked = plainArrayValues(opts.runtimeRevokedApprovers ?? [], "runtimeRevokedApprovers"); }
+    catch { return { status: "malformed", reason: "runtimeRevokedApprovers must be a plain list" }; }
+    if (runtimeRevoked.includes(ev.approvedBy))
       return { status: "unsigned", reason: `memory evidence approver ${ev.approvedBy} is runtime-revoked; revoked approver evidence is invalid` };
     if (ev.signer !== ev.approvedBy)
       return { status: "unsigned", reason: "memory evidence must be signed by the named approver personally (evidence issuers cannot sign memory)" };

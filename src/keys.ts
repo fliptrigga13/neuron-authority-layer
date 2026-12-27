@@ -77,6 +77,10 @@ export function signed<T>(key: KeyPair, domain: string, doc: T): Signed<T> {
   return { doc, signer: key.name, publicKeyHex: key.publicKeyHex, signatureHex: signDoc(key, domain, doc), domain };
 }
 export function signedEnvelopeProblem(env: unknown, domain: string, label: string): string | null {
+  try { return signedEnvelopeProblemInner(env, domain, label); }
+  catch { return `${label} is not a plain object (strict schema)`; }
+}
+function signedEnvelopeProblemInner(env: unknown, domain: string, label: string): string | null {
   const strict = strictKeys(env, ["doc", "signer", "publicKeyHex", "signatureHex", "domain"], label);
   if (strict) return strict;
   const e = env as Signed<unknown>;

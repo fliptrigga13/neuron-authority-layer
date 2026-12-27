@@ -1,4 +1,4 @@
-import { canonicalJson, isCleanString, plainArrayValues, isHex64, parseAmount, sha256, strictKeys } from "./canonical.ts";
+import { canonicalJson, isCleanString, plainArrayValues, isHex64, parseAmount, sha256, snapshotFreeze, strictKeys } from "./canonical.ts";
 import { DOMAINS, verifyDoc } from "./keys.ts";
 import type { Signed } from "./keys.ts";
 import type { CapabilityDoc } from "./capability.ts";
@@ -121,7 +121,11 @@ export function receiptSignatureValid(r: ApprovalReceipt, pinnedCheckerPublicKey
 
 export function validateNeuronReceipt(r: unknown): string | null {
   if (!r || typeof r !== "object" || Array.isArray(r)) return "receipt is not an object";
-  const x = r as Record<string, unknown>;
+  // Snapshot first: reading fields off the raw object runs getters and
+  // proxy traps before strictKeys can refuse them (v0.7.5 RA).
+  let x: Record<string, unknown>;
+  try { x = snapshotFreeze(r) as Record<string, unknown>; }
+  catch { return "receipt is not plain data (strict schema)"; }
   if (x.v !== 1) return "receipt v must be 1";
   if (!isCleanString(x.agentId)) return "receipt agentId missing/unclean";
   if (!isCleanString(x.callId)) return "receipt callId missing/unclean";
@@ -232,8 +236,10 @@ export function proveReceipt(batch: Batch, batchIndex: number, leafIndex: number
   return { receipt: batch.receipts[leafIndex], batchIndex, leafIndex, leafCount: batch.leafCount,
     proof: merkleProof(batch.leaves, leafIndex), root: batch.root };
 }
-export const checkReceiptProof = (p: ReceiptProof): boolean =>
-  verifyMerkleProof(receiptLeaf(p.receipt), p.leafIndex, p.leafCount, p.proof, p.root);
+export const checkReceiptProof = (p: ReceiptProof): boolean => {
+  try { return verifyMerkleProof(receiptLeaf(p.receipt), p.leafIndex, p.leafCount, p.proof, p.root); }
+  catch { return false; }
+};
 export interface HeadPin { leafCount: number; headHash: string; merkleRoot: string; dataHash: string; }
 export function makeHeadPin(receipts: AnyReceipt[]): HeadPin {
   if (receipts.length === 0) {

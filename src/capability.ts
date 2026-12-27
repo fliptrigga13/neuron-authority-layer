@@ -17,12 +17,28 @@ export class CapabilityError extends Error {}
 const CAP_KEYS = ["v","id","parentId","policyHash","holder","holderPublicKeyHex","actions","tools",
   "effects","maxAmount","recipients","mints","notBefore","expiresAt","tierCeiling","delegationDepthRemaining"];
 
+/** Plain string list or null: subclass/string includes-lies must never
+ * widen coverage or narrowing (v0.7.5 reverse audit). */
+function stringList(v: unknown): string[] | null {
+  try {
+    const a = plainArrayValues(v, "capability list", 10000);
+    return a.every((x) => typeof x === "string") ? a as string[] : null;
+  } catch { return null; }
+}
 function subset(child?: string[], parent?: string[]): boolean {
   if (parent === undefined) return true;
   if (child === undefined) return false;
-  return child.every((x) => parent.includes(x));
+  const c = stringList(child), par = stringList(parent);
+  if (!c || !par) return false;
+  return c.every((x) => par.includes(x));
 }
 export function isNarrowing(parent: CapabilityDoc, child: CapabilityDoc): string | null {
+  try { return isNarrowingInner(parent, child); }
+  catch { return "capability doc is not plain data"; }
+}
+function isNarrowingInner(parent: CapabilityDoc, child: CapabilityDoc): string | null {
+  if (!parent || !child || typeof parent !== "object" || typeof child !== "object")
+    return "capability doc is not plain data";
   if (child.parentId !== parent.id) return "child parentId does not name the parent capability";
   if (child.policyHash !== parent.policyHash) return "child policyHash differs from parent";
   if (!subset(child.actions, parent.actions)) return "child widens actions";
@@ -106,7 +122,7 @@ export function verifyCapabilityChain(chain: Signed<CapabilityDoc>[], policy: Co
   runtimeRevokedIds: ReadonlySet<string> = new Set()): CapabilityChainResult {
   try {
     if (!Array.isArray(chain) || chain.length === 0) return { ok: false, reason: "empty capability chain" };
-    chain = plainArrayValues(chain, "capability chain") as Signed<CapabilityDoc>[];
+    chain = plainArrayValues(chain, "capability chain", (policy.doc.maxDelegationDepth ?? 0) + 1) as Signed<CapabilityDoc>[];
     if (chain.length - 1 > policy.doc.maxDelegationDepth)
       return { ok: false, reason: "capability chain exceeds policy maxDelegationDepth" };
     const revoked = new Set([...policy.doc.revokedCapabilityIds, ...runtimeRevokedIds]);
@@ -155,18 +171,37 @@ export function capabilityCovers(leaf: CapabilityDoc, p: {
   recipient?: string; mint?: string; amount?: bigint;
   recipientApplicable: boolean; mintApplicable: boolean; amountApplicable: boolean;
 }): boolean {
-  if (!leaf.actions.includes(p.action)) return false;
-  if (leaf.tools !== undefined && !leaf.tools.includes(p.tool)) return false;
-  if (leaf.effects !== undefined && !p.effects.every((e) => leaf.effects!.includes(e))) return false;
-  if (leaf.recipients !== undefined) {
-    if (p.recipient === undefined) { if (p.recipientApplicable) return false; }
-    else if (!leaf.recipients.includes(p.recipient)) return false;
-  }
-  if (leaf.mints !== undefined) {
-    if (p.mint === undefined) { if (p.mintApplicable) return false; }
-    else if (!leaf.mints.includes(p.mint)) return false;
-  }
-  if (p.amount === undefined) { if (p.amountApplicable && p.effects.includes("money")) return false; }
-  else if (p.amount > parseAmount(leaf.maxAmount)!) return false;
-  return true;
+  try {
+    if (!leaf || typeof leaf !== "object" || !p || typeof p !== "object") return false;
+    const actions = stringList(leaf.actions);
+    if (!actions || !actions.includes(p.action)) return false;
+    if (leaf.tools !== undefined) {
+      const tools = stringList(leaf.tools);
+      if (!tools || !tools.includes(p.tool)) return false;
+    }
+    if (leaf.effects !== undefined) {
+      const effects = stringList(leaf.effects);
+      const wanted = stringList(p.effects);
+      if (!effects || !wanted || !wanted.every((e) => effects.includes(e))) return false;
+    }
+    if (leaf.recipients !== undefined) {
+      const recipients = stringList(leaf.recipients);
+      if (!recipients) return false;
+      if (p.recipient === undefined) { if (p.recipientApplicable) return false; }
+      else if (!recipients.includes(p.recipient)) return false;
+    }
+    if (leaf.mints !== undefined) {
+      const mints = stringList(leaf.mints);
+      if (!mints) return false;
+      if (p.mint === undefined) { if (p.mintApplicable) return false; }
+      else if (!mints.includes(p.mint)) return false;
+    }
+    const max = parseAmount(leaf.maxAmount);
+    if (max === null) return false;
+    if (p.amount === undefined) {
+      const effects = stringList(p.effects);
+      if (p.amountApplicable && effects?.includes("money")) return false;
+    } else if (typeof p.amount !== "bigint" || p.amount > max) return false;
+    return true;
+  } catch { return false; }
 }

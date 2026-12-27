@@ -61,11 +61,16 @@ export function canonicalStringProblem(s: string): string | null {
  * and accessor indices that run getters during hashing. Returns element
  * values read from data descriptors by index loop; never calls any
  * method on the unvalidated array. Throws on any non-plain shape. */
-export function plainArrayValues(v: unknown, label: string): unknown[] {
+export function plainArrayValues(v: unknown, label: string, maxLen?: number): unknown[] {
   if (!Array.isArray(v)) throw new Error(`${label}: not an array`);
   if (Object.getPrototypeOf(v) !== Array.prototype)
     throw new Error(`${label}: non-plain array refused`);
   const len = v.length;
+  // Length budget before the descriptor loop: a huge dense array must
+  // refuse in O(1), not after seconds of per-index descriptor reads
+  // (v0.7.5 reverse audit, adjacent-throw pass).
+  if (maxLen !== undefined && len > maxLen)
+    throw new Error(`${label}: array too long (${len} > ${maxLen})`);
   const keys = Reflect.ownKeys(v);
   if (keys.length !== len + 1)
     throw new Error(`${label}: array extra/hidden fields refused`);
@@ -97,7 +102,7 @@ export function canonicalJson(value: unknown): string {
       return JSON.stringify(v);
     }
     if (Array.isArray(v)) {
-      const vals = plainArrayValues(v, "canonicalJson");
+      const vals = plainArrayValues(v, "canonicalJson", MAX_NODES);
       nodes += vals.length; // sparse-length budget counted before encoding
       if (nodes > MAX_NODES) throw new Error("canonicalJson: too many nodes");
       return `[${vals.map((x) => enc(x, depth + 1)).join(",")}]`;
@@ -143,6 +148,12 @@ export function isCleanString(v: unknown): v is string {
   return true;
 }
 export function strictKeys(obj: unknown, allowed: readonly string[], label: string): string | null {
+  // Verdict helper: hostile proxies (revoked/throwing traps) must return
+  // a problem string, never throw into verdict callers (v0.7.5 RA).
+  try { return strictKeysInner(obj, allowed, label); }
+  catch { return `${label} is not a plain object (strict schema)`; }
+}
+function strictKeysInner(obj: unknown, allowed: readonly string[], label: string): string | null {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return `${label} is not an object`;
   const proto = Object.getPrototypeOf(obj);
   if (proto !== Object.prototype && proto !== null)
@@ -221,7 +232,7 @@ export function snapshotFreeze<T>(value: T): T {
     }
     if (Array.isArray(v)) {
       if (seen.has(v)) throw new Error("snapshot: circular"); seen.add(v);
-      const vals = plainArrayValues(v, "snapshot");
+      const vals = plainArrayValues(v, "snapshot", SNAPSHOT_MAX_NODES);
       nodes += vals.length; // sparse-length budget counted before cloning
       if (nodes > SNAPSHOT_MAX_NODES) throw new Error("snapshot: too many nodes");
       const out = vals.map((x) => clone(x, depth + 1)); seen.delete(v); return Object.freeze(out);
