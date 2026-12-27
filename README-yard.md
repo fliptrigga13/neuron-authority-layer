@@ -596,7 +596,7 @@ person-protection claim.**
 
 ```sh
 node src/cli.ts   # synthetic end-to-end demo
-npm test          # 240 tests (231 autonomous v2 + 9 Gemini-audit regressions)
+npm test          # 241 tests (231 autonomous v2 + 10 Gemini-audit regressions)
 ```
 
 Node 22.18+, TypeScript via native type stripping, zero dependencies.
@@ -753,7 +753,7 @@ explicit floor value and warning ack, never automated from the host
 clock), are regression-tested not to refill caps or resurrect burned
 admin nonces under floor-bounded retention and monotonic logical
 time; the WYSIWYS rendering hard-caps at 6000 chars with the payload
-hash line always present. 240 tests pass, including
+hash line always present. 241 tests pass, including
 regressions for rounds 1-3 breaks, reverse-audit pass 1 P0/L1-L7,
 pass 2 M1-M3 plus residuals, pass 3 N1/N2, autonomous-mode
 reverse-audit pass 1/2/3, and a seeded differential fuzz (40

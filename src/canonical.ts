@@ -109,11 +109,40 @@ export function strictKeys(obj: unknown, allowed: readonly string[], label: stri
   for (const k of Object.keys(obj as object)) if (!allowed.includes(k)) return `${label} has unknown field "${k}" (strict schema)`;
   return null;
 }
+/** Deep-freeze plain data only (plain objects and arrays; non-proxy).
+ * Reflect.ownKeys covers symbol keys and non-enumerable fields that
+ * Object.keys misses. Data descriptors only: invoking an accessor during
+ * freezing would be a getter TOCTOU, so accessors fail closed. Internal-
+ * slot types (Map/Set/Date/typed arrays/class instances/functions) are
+ * refused, never half-frozen. Preflight collects and validates every
+ * node before any freeze, so a refusal leaves the graph untouched.
+ * Traverse even already-frozen parents; their children may be mutable.
+ * Proxy traps cannot be detected in JS and can lie about descriptors;
+ * callers must pass non-proxy plain data (built-in callers do). */
 export function deepFreeze<T>(value: T): T {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const k of Object.keys(value as object)) deepFreeze((value as Record<string, unknown>)[k]);
-    Object.freeze(value);
+  if (typeof value === "function") throw new Error("deepFreeze: function value refused");
+  const seen = new Set<object>();
+  const nodes: object[] = [];
+  const stack: unknown[] = [value];
+  while (stack.length) {
+    const v = stack.pop();
+    if (!v || typeof v !== "object" || seen.has(v)) continue;
+    if (seen.size >= MAX_NODES) throw new Error("deepFreeze: too many nodes");
+    if (!Array.isArray(v)) {
+      const proto = Object.getPrototypeOf(v);
+      if (proto !== Object.prototype && proto !== null)
+        throw new Error("deepFreeze: non-plain object refused");
+    }
+    seen.add(v); nodes.push(v);
+    for (const k of Reflect.ownKeys(v)) {
+      const d = Object.getOwnPropertyDescriptor(v, k);
+      if (!d) continue;
+      if (d.get || d.set) throw new Error("deepFreeze: accessor property refused");
+      if (d.value && typeof d.value === "object") stack.push(d.value);
+      else if (typeof d.value === "function") throw new Error("deepFreeze: function value refused");
+    }
   }
+  for (const n of nodes) Object.freeze(n);
   return value;
 }
 export function snapshotFreeze<T>(value: T): T {

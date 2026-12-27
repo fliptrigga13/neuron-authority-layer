@@ -186,3 +186,7 @@ strict duplicate-key JSON intake, narrowed public exports, engines
 floor 22.18. Residuals documented in THREAT_MODEL.md: plugin
 confused-deputy fence, single-host key custody, complete mediation
 assumed. 240/240 tests x3 offline.
+
+## Gemini deepFreeze follow-up (v0.7.2)
+
+Proven gap: deepFreeze used Object.keys, so symbol-keyed and non-enumerable children stayed mutable; already-frozen parents shielded mutable children. Fix: Reflect.ownKeys traversal with data-descriptor reads, cycle-safe seen set, accessor refusal without getter invocation. Plain-data fence: non-plain/internal-slot/function values refused atomically after preflight; proxy inputs are out of scope (traps undetectable in JS), built-in callers pass non-proxy plain data. Regression pinned in test/gemini-audit.test.ts. 241/241 tests x3 offline.

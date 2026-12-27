@@ -62,15 +62,15 @@ separate engine partitions double the budget (proven, documented).
 Node 22.18+, zero dependencies, TypeScript via native type stripping.
 
 ```sh
-npm test          # 240 tests
+npm test          # 241 tests
 node src/cli.ts   # synthetic end-to-end demo
 ```
 
 ## Proof state
 
-240 tests pass: 94 base checker, 64 autonomous-mode build rounds,
+241 tests pass: 94 base checker, 64 autonomous-mode build rounds,
 73 reverse-audit adversarial probes (24 breaks found and fixed across
-three audit passes), plus 9 Gemini-audit regressions. Three identical
+three audit passes), plus 10 Gemini-audit regressions. Three identical
 runs, offline socket block via `scripts/offline-guard.mjs`. CI workflow
 (read-only permissions, SHA-pinned actions) is prepared and
 regression-tested; pushing it needs a GitHub token with workflow
@@ -81,7 +81,7 @@ verified against this code: receipt replay binding, Ed25519 algorithm
 pinning (no `alg` field accepted), presenter-proof caller identity,
 and TOCTOU snapshot/executor binding already held. Proven gaps fixed
 in v0.7.1: CI workflow prepared (push pending workflow-scope token); canonical form refuses non-NFC, CR, lone
-surrogates, non-integers; strict JSON intake refuses duplicate keys.
+surrogates, non-integers; strict JSON intake refuses duplicate keys. v0.7.2: deepFreeze traverses symbol and non-enumerable keys, frozen-parent children, and cycles; accessors fail closed without invocation; plain non-proxy data only, internal-slot types refused atomically.
 Trust boundaries: `THREAT_MODEL.md`.
 That is determinism evidence on synthetic cases, not battle proof,
 not independent verification of this final build, and not a security

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canonicalJson, hashJson, parseStrictJson } from "../src/canonical.ts";
+import { canonicalJson, deepFreeze, hashJson, parseStrictJson } from "../src/canonical.ts";
 import { DOMAINS, SIGNATURE_ALG, generateTestKey, signed, signedEnvelopeProblem, verifyDoc } from "../src/keys.ts";
 import { fixture } from "./fixture.ts";
 
@@ -82,4 +82,40 @@ test("CI workflow: read-only permissions, pinned actions, no swallowed failures,
   assert.match(ci, /actions\/setup-node@[0-9a-f]{40}/);
   assert.match(ci, /offline-guard\.mjs/);
   assert.match(ci, /persist-credentials: false/);
+});
+
+test("deepFreeze: symbol, non-enumerable, frozen-parent children, cycles frozen; accessor refused", () => {
+  const sym = Symbol("hidden-authority");
+  const child = { amount: "1" };
+  const hidden = { amount: "2" };
+  const root: Record<PropertyKey, unknown> = { visible: { amount: "0" }, [sym]: child };
+  Object.defineProperty(root, "hidden", { value: hidden, enumerable: false });
+  Object.freeze(root); // frozen parent must not shield mutable children
+  deepFreeze(root);
+  assert.equal(Object.isFrozen(child), true);
+  assert.equal(Object.isFrozen(hidden), true);
+  assert.throws(() => { child.amount = "999"; }, TypeError);
+  assert.throws(() => { hidden.amount = "999"; }, TypeError);
+
+  const cyclic: Record<string, unknown> = { leaf: { ok: true } };
+  cyclic.self = cyclic;
+  deepFreeze(cyclic);
+  assert.equal(Object.isFrozen(cyclic.leaf), true);
+
+  let getterCalls = 0;
+  const hostile = {};
+  Object.defineProperty(hostile, "x", { enumerable: true, get() { getterCalls++; return { amount: "3" }; } });
+  assert.throws(() => deepFreeze(hostile), /accessor property refused/);
+  assert.equal(getterCalls, 0);
+
+  // Plain-data fence: internal-slot/class/function values refused, and
+  // refusal is atomic (no branch frozen before the throw).
+  const good = { ok: true };
+  assert.throws(() => deepFreeze({ good, bad: new Map() }), /non-plain object refused/);
+  assert.equal(Object.isFrozen(good), false);
+  assert.throws(() => deepFreeze({ d: new Date(0) }), /non-plain/);
+  assert.throws(() => deepFreeze({ b: new Uint8Array([1]) }), /non-plain/);
+  assert.throws(() => deepFreeze({ f: () => 1 }), /function value refused/);
+  assert.equal(Object.isFrozen(root), true);
+  assert.equal(Object.isFrozen(cyclic), true);
 });
