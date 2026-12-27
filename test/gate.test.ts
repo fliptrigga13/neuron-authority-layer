@@ -26,7 +26,7 @@ test("above ask-first escalates without cert, then without token, allows with bo
   assert.equal(r.verdict, "escalate"); assert.equal(r.reasonCode, "approval_required");
   const presented = f.present(p, 2);
   r = f.gate.evaluate(p, presented);
-  assert.equal(r.verdict, "allow"); assert.equal(r.receipt.approver, "Lauren");
+  assert.equal(r.verdict, "allow"); assert.equal(r.receipt.approver, "ApproverA");
   // exact replay: stale allowance commitment refuses first
   r = f.gate.evaluate(p, presented);
   assert.equal(r.verdict, "refuse"); assert.equal(r.reasonCode, "certificate_mismatch");
@@ -261,7 +261,7 @@ test("revocation: capability and approver, policy-level and runtime", () => {
 
   const g = fixture();
   const p = g.pay("2000000");
-  assert.equal(g.gate.revokeApprover("Lauren", g.admin("revoke_approver", "Lauren")).ok, true);
+  assert.equal(g.gate.revokeApprover("ApproverA", g.admin("revoke_approver", "ApproverA")).ok, true);
   assert.equal(g.gate.evaluate(p, g.present(p, 2)).reasonCode, "approver_revoked");
 
   const h = fixture({ revokedCapabilityIds: ["cap1"] });

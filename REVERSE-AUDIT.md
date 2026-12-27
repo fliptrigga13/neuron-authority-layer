@@ -1,43 +1,176 @@
-# Reverse audit summary — 2026-12-26
+# REVERSE AUDIT — autonomous authority layer (summary)
 
-Three swarm build rounds, each attacked by an independent adversarial
-verifier, then a dedicated reverse audit node ran three passes over
-all swarm intel: security and Article Zero routing, evidence/store/log,
-and claims/market. Findings fed fixes; this package is the final fix
-build after those passes. Synthetic cases only.
+This prototype was built in rounds and then attacked by three
+independent reverse-audit passes. The builders never verified their
+own output: each pass was an adversarial review whose job was to
+break the build, fix what broke in `src/`, and leave the probe behind
+as a regression test. Each pass fed its intel (including its
+unresolved attack surface) into the next. Synthetic yard only, test
+keys, no sends, no money, no live chain. This document summarizes
+the passes for readers of the public repo; the regression tests in
+`test/reverse-audit-pass{1,2,3}.test.ts` are the executable record.
 
-## What the audit broke, and what changed
+No Neuron affiliation or integration is claimed anywhere in this
+repo. "Neuron" in the package name is a research frame only.
 
-- Amount omission and economics decoy args could bypass caps and
-  ask-first bounds. Fixed: absent amount covers no non-read effect;
-  divergent or unbound economics args halt.
-- Store delete/rollback and silent successor inheritance could reset
-  replay state. Fixed: monotonic signed store counter, fail-closed
-  delete/rollback in process, successor construction must prove
-  inheritance or issuer-signed reset.
-- Log verifier accepted checker-signed invalid allows. Fixed: registry
-  effect, read amount, policy window, decoy args, revoked nonce, and
-  token/certificate binding rechecks in disclosed mode.
-- Receipts embedded plaintext. Fixed: hash-only receipts by default;
-  plaintext only in explicitly opted-in audit bundles with a warning.
-- Hostile inputs could throw through the gate. Fixed: one safe
-  error-text path, descriptor-safe canonical JSON, bounded intake,
-  plugin/store/clock faults halt or return not-ok.
-- Pass 3 N1/N2: issuer-only clock checkpoint at poisoned time could floor logical time; WYSIWYS rendering truncation could cut payload hash. Fixed: dual issuer+approver co-signature with explicit floor and warning ack, never automated from host clock; rendering hard-capped with payload hash line before truncatable args.
-- Claims outran evidence. Fixed: name fences, assumptions inventory,
-  allowed/not-allowed claim wording in README-yard.md.
+## Counts
 
-## Proof after fixes
+| Pass | Focus | New probes | Suite after | Breaks fixed |
+|---|---|---|---|---|
+| 1 | Security + Tier 3 / Article Zero fence | 29 | 187/187 ×3 | 8 (+2 hardening) |
+| 2 | Evidence, store, deployment, claims | 24 | 211/211 ×3 | 12 (+5 hardening/labelling/claims) |
+| 3 | Final verify, fresh variants, differential fuzz | 20 | 231/231 ×3 | 4 |
 
-94 builder tests pass in three identical runs; synthetic demo exits 0;
-hash-only log verifies against pins; truncation and no-pin fail.
-Three identical runs prove determinism on synthetic cases, not
-battle proof.
+Total: **24 breaks found and fixed** across the three passes, on top
+of the round 1–3 build regressions. Break counts and pass rates are
+not security evidence; they are a record of what was attacked.
 
-## Remaining observes / unknown
+## Pass 1 — security + Article Zero (8 breaks)
 
-No independent second implementation; shared decision core is
-common-mode. No Neuron integration, SDK, testnet, or terms observed.
-Registry honesty, key custody, pin distribution, approver UI/quorum,
-and complete mediation are assumed. Market, buyer, and revenue are
-hypotheses with no payer evidence yet.
+1. Tier 3 downgrade via a tool registered narrower than its rule
+   (classification now unions registry + rule effects).
+2. Malformed presented material silently dropped, auto-allowing a
+   read (now refused, never ignored).
+3. Delegated child surviving successor narrowing (children are now
+   bound by the current root envelope).
+4. Pending execution token surviving capability revocation (tokens
+   bind capability ids).
+5. Delegation epoch spoofing (epoch must equal the parent's).
+6. Expired successor envelope un-revoking the agent (refused at
+   install and inheritance).
+7. Simulation crash on malformed items and lost divergence labels.
+8. Forged pruning-checkpoint total debit verifying against a
+   genuine anchor pin (pins now bind total debit).
+
+Also: the boolean ask-first grant was bounded only emergently; an
+optional signed `askFirstAutoMaxAmount` cap was added.
+
+## Pass 2 — evidence, store, deployment, claims (12 breaks)
+
+1. Pending human token surviving approver revocation (tokens bind
+   the approver).
+2. Pending tokens surviving gate pause / gate capability revocation.
+3. Delegation resetting the amount-spike baseline (children inherit
+   the parent baseline).
+4. Successor velocity narrowing defeated by pruned window history
+   (7-day retention horizon; signed windows compile-capped there).
+5. Resume trusting the unsigned delegation entry (authority now
+   derives from the persisted signed delegation doc).
+6. Checkpoint budget-available forgery with an empty retained log
+   (pins bind budget-available).
+7. Old pins (without total-debit/budget binding) could prune.
+8. Verifier accepting checker-signed receipts that contradict the
+   receipt grammar (kind/tier/verdict/auto/epoch consistency).
+9. `call()` losing the token when the execute burn-commit threw
+   (result + token returned for exactly-once recovery).
+10. Async executor claiming success (thenable = outcome UNKNOWN).
+11. Bare-constructor policy rotation bypassing the widening diff
+    (root policy doc persisted; rotation diffed in code).
+12. Token replay across store partitions (tokens bind the ledger
+    partition).
+
+Claims audit: the "zero human per action" claim now carries its
+exact exception list in the README, demo, package description, and
+code header; stale test counts were cut; "independently recomputes"
+became "recomputes offline" (shared decision core).
+
+## Pass 3 — final verify (4 breaks)
+
+Fresh-variant re-verification of every pass 1+2 fix (different
+actions, shapes, and paths than the original probes), plus the
+pass-2 attack surface:
+
+1. **Child clock-skew / token-TTL narrowing.** A live delegated
+   child kept its delegation-time clock-skew bound and token TTL
+   after a root successor narrowed them, so it could advance
+   logical time and mint longer-lived tokens past the narrowed
+   root bound. Both are now root-bound for live children, pending
+   tokens included; simulation clock-poison projection was fixed
+   with it.
+2. **Checkpoint field grammar.** Forged checkpoint shapes
+   (refill remainder ≥ 1000 or negative/fractional, checkpoint time
+   after the first retained receipt or in the future, negative/
+   fractional budget) verified. The verifier and anchor check now
+   enforce checkpoint and receipt refill-field grammar.
+3. **Twin-partition token replay.** Two distinct stores sharing one
+   partition key produced the same token binding, so a token
+   executed on the twin partition. Tokens now bind a persisted
+   random ledger identity; restart on the same store keeps the
+   binding, twin partitions refuse.
+4. **Simulation gate-admin divergence.** Simulation projected
+   allows while the gate was paused or the approver/capability was
+   revoked, and escalate projections claimed exactness
+   (`divergence: null`). Gate pause/revocation is now projected
+   from a runtime snapshot at simulation start, and every gate
+   projection carries its divergence label.
+
+Pass 3 also measured, rather than assumed:
+
+- **Store-sharing matrix.** Shared gate store + separate engine
+  stores = double budget (total debit can exceed one capacity;
+  host singleton duty), approver revocation propagates. Separate
+  gate stores + shared engine store = one budget, combined caps
+  hold, gate-admin revocation does not propagate.
+- **Retention growth.** 300 auto reads over 300 s → serialized
+  ledger 368,384 bytes (~1,228 bytes/action all-in), ~25 ms/action
+  at that size; per-action store cost is O(ledger), so load cost
+  grows quadratically until receipts are pruned below an anchor.
+- **Live vs resumed child parity**: verdict/debit/share/ceiling
+  identical in a differential test.
+- **Evaluate-commit-throw recovery**: no token, no execution,
+  budget intact after restart, fresh call succeeds exactly once.
+- **Mixed legacy/new receipts**: legacy receipts without the `auto`
+  flag verify with an explicit warning; legacy Tier 3 debit and
+  fake-human debit receipts refuse.
+- **Differential fuzz**: 40 seeded sequences × 60 ops = 2,400 ops
+  mixing auto/human/delegate/revoke/halt-reset/restart/install;
+  invariants asserted after every op (total auto debit ≤ capacity
+  + decay, Tier 3 never auto, revoked never executes, token replay
+  never executes). 348 auto allows, 155 human allows, 201 replays
+  refused.
+
+## Observes (documented residuals, asserted as-is in tests)
+
+- Double budget across engine store partitions remains a host
+  singleton duty; only token replay across partitions is closed.
+- Gate-admin state is per-gate-store; revocation propagation needs
+  a shared gate store.
+- A pending named-human token survives envelope revocation/halt by
+  design (human approval is independent of the auto envelope);
+  approver revocation and gate pause kill it. Pause followed by a
+  signed unpause before execution lets the token execute — pause is
+  a stop while paused, not a permanent kill.
+- Resume after a root envelope install is strict (fail closed;
+  re-delegate). Availability cost, stated.
+- Executor outcome UNKNOWN after throw/thenable needs out-of-band
+  reconciliation; no executor receipt binds back to the snapshot.
+- Checkpoint budget/time forged inside valid ranges with retained
+  receipts is labelled store-trusted by the verifier; retained
+  signed receipts and pin totals are what verify.
+- Legacy artefacts (pre-pass tokens, delegation entries, anchor
+  pins) fail closed; migration is re-issue / re-delegate / fresh
+  anchor.
+- Spike ramp under the factor bound, recipient aliasing, and
+  baseline effects remain bounded only by budget debit, per-action
+  cap, policy caps, and exact-string churn counting; the host must
+  canonicalize recipient identity.
+- Retention: burns/known-recipients/revocations are ledger-lifetime;
+  window/spend history is kept to a 7-day horizon. Anchor/prune
+  cadence is a load-bearing host duty (numbers above).
+
+## Limits and verdict
+
+Complete mediation, registry honesty, key custody, pin
+distribution, approver comprehension, host clock/store behaviour,
+and policy correctness are assumed, not proven. The gate and
+verifier share a decision core (consistency check, not independent
+verification). Three reverse-audit passes are evidence of attacks
+survived, not a proof, and a further audit must re-attack these
+fixes before any stronger wording.
+
+**Ship as a fenced synthetic yard demo / public research repo**
+with the README claim fences. **No-ship for production, live
+funds, or protecting real people** without host/process isolation,
+a real transactional store, key-custody and pin-distribution
+design, approver UI work, executor receipt binding, incident
+runbooks, and a fresh audit of that deployment shape.

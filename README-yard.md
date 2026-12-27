@@ -1,7 +1,7 @@
 # Custom signed-policy authority checker — synthetic yard (final fix build)
 
-Synthetic yard build, 2026-12-26. No live chain, no money, no sends,
-no real secrets. TEST keys only, generated in-process and
+Synthetic yard build, 2026-12-26. No live chain, no money, no sends, no
+public push, no real secrets. TEST keys only, generated in-process and
 discarded.
 
 **Name fence.** "Proof-Carrying Authority Compiler" is a research name
@@ -13,10 +13,18 @@ integrates with no live Neuron system. Package name is
 integration exists).
 
 This build fixes reverse-audit pass 1 P0 items, verifier breaks L1-L7,
-and reverse-audit pass 2 seam breaks M1-M3 plus its residuals, on top of
-round 3 (B1-B18, K1-K9 regressions retained). See REVERSE-AUDIT.md for
-the fix map, including reverse-audit pass 3 N1/N2 fixes. It does not claim independent verification: a further reverse audit must re-attack these fixes, and the gate/verifier share a decision
-core (consistency check, not independence).
+reverse-audit pass 2 seam breaks M1-M3 plus its residuals, and the
+autonomous-mode reverse-audit pass 1 + pass 2 + pass 3 breaks
+(registry-union Tier 3 fence, approver/gate revocation of pending
+tokens, delegation baseline inheritance, resume/checkpoint/verifier
+binding, bare-constructor policy diff, ledger-identity-bound
+execution tokens, child clock-skew/TTL root bound, simulation
+gate-admin projection, checkpoint field grammar), on top of round 3
+(B1-B18, K1-K9 regressions retained). See BUILD-REPORT.md and
+REVERSE-AUDIT.md for the fix map. It does not claim independent
+verification: the gate/verifier share a decision core (consistency
+check, not independence), and three reverse-audit passes are
+evidence of attacks survived, not a proof.
 
 ## Architecture
 
@@ -293,11 +301,302 @@ Prune/recovery rule: see "State retention / pruning" above. Recovery
 target must be >= recovery floor; recovery raises the floor to the
 target; decision time is floored by the recovery floor.
 
+## Autonomous mode (v2 Round 3 + reverse-audit pass 1/2/3, `src/autonomous.ts`)
+
+Plain story first. A human signs **once**: one issuer-signed envelope that
+says which agent, which actions, how much total risk budget, how fast it
+refills, what anomaly patterns halt it, and when it expires. After that
+one signature, actions inside the budget run with **zero human per
+action**. Nobody clicks approve for each call. The exceptions are
+exact, and each one is a human touch by design: Tier 3 always needs a
+named human; anything above the signed ceiling, outside the envelope
+action set, over the per-action debit cap, or past budget exhaustion
+escalates to a named human; a velocity/churn/spike anomaly halt needs
+a signed halt reset (refusal-burst suspension auto-resumes); envelope
+expiry needs a human-signed renewal envelope; any widening (envelope
+or policy) needs a signed widening ack; revocation, gate pause, and
+approver/capability revocation are signed human admin acts; clock
+poison recovery is an issuer-signed clock recovery doc; capabilities
+and evidence are minted/issued and renewed by their signers; anchor
+pins and pruning are host duties. Inside those fences, no per-action
+human. The budget is the leash:
+every auto action debits it (bigger tier, bigger amount, new recipient =
+bigger debit), refill is slow and capped, and when the budget is spent
+the system escalates instead of allowing.
+
+What auto can do, inside that signed budget: Tier 0 reads, Tier 1 bounded
+actions (small payments/writes inside the signed policy caps and an
+attenuated capability), and Tier 2 actions (data release, external send,
+payments above the ask-first bound) **only** when the envelope ceiling is
+2, the capability leaf also grants Tier 2 and covers the exact
+action/recipient/amount, combined period/global/call caps still hold,
+and — for amounts above the policy ask-first bound — the envelope
+carries the explicit signed `askFirstAutoGranted` grant. Without that
+grant, ask-first state blocks the Tier 2 override and a named human is
+required. The same fence blocks the override when the escalation is
+caused by allowance state (exhausted period/global/call allowance, a
+policy rule that says never-auto, capability not covering, missing
+evidence): autonomous mode may only replace a missing per-action human
+token/certificate, nothing else the human signed into the policy.
+
+**Tier 3 fence (Article Zero):** irreversible-on-person actions have no
+auto path at any budget. The envelope compiler rejects
+`autoTierCeiling >= 3`, the classifier routes Tier 3 to a named human
+before any budget logic, and a named human's bound approval through the
+gate is the only way it executes. Unknown tool/effect halts
+(`halt_unknown`), never auto. Gate refusals/halts are never overridden;
+a presented token/certificate — invalid, malformed, even `null` — is
+never ignored.
+
+Layering, stated plain: autonomous mode sits **on top of**
+`ApprovalGate`; every gateway call still runs `gate.evaluate` (registry
+effects, forbids, caps, capability chain, presenter proof, evidence).
+The one outcome autonomous mode changes is the Tier 2 missing-human
+escalation described above. A named-human Tier 2/3 approval through the
+gateway still works and debits no auto budget.
+
+Mechanisms, each regression-tested in `test/autonomous.test.ts` (Round 1),
+`test/autonomous-round2.test.ts` (Round 2),
+`test/autonomous-round3.test.ts` (Round 3),
+`test/reverse-audit-pass1.test.ts`, and
+`test/reverse-audit-pass2.test.ts`:
+
+- **Persistent ledger**: pass an `AutonomousStateStore`
+  (`InMemoryAutonomousStore` shared instance, or `FileAutonomousStore`
+  with signed state + lock-file serialization). Every mutating op
+  reloads if the store counter moved and commits counter+1 in one store
+  transaction: restart does **not** refill budget or drop
+  halt/revocations/burns, two gateways on one store **share** one ledger
+  (never double budget), a successor envelope (higher epoch, policy may
+  rotate) **inherits** the ledger instead of refilling — including a
+  live halt, a refusal suspension, and child revocations; widening needs
+  the bound ack, wrong-hash acks and lower-epoch/different-agent
+  successors are refused with the store untouched — and a rolled-back or
+  forked store is detected by any gateway that saw the higher counter,
+  by `storeCounterPin`, or against an anchor pin's `ledgerCounter`.
+  Delegated children and grandchildren resume after restart via
+  `resumeDelegatedChild`. **Multi-process (Round 3)**: the file lock is
+  never stolen from a live owner pid however old its mtime (a slow
+  transaction cannot be raced into a double commit); contention past
+  the lock timeout fails closed with no commit attempted; a dead
+  owner's lock recovers immediately; a state file that changed
+  mid-transaction aborts the commit instead of rolling back the other
+  writer; a commit overwritten in the remaining rename race throws so
+  no execution token is handed out on a lost commit. Verified with two
+  store instances interleaved and with real child processes contending
+  on one file. Bare-constructor successor inheritance diffs BOTH
+  envelope and policy against the persisted root docs: a widened
+  successor policy over an existing ledger is refused without the
+  issuer policy widening ack (pass 2; previously host duty only).
+  **Fence**: without a store the ledger is in-memory only
+  (restart refills, host must singleton); two store partitions for one
+  envelope are two budgets (host must singleton partition per
+  envelope), though execution tokens bind the persisted ledger
+  identity (pass 3) and cannot replay across partitions — including
+  twin stores sharing one partition key; a fresh gateway with no pin
+  cannot detect a whole-file rollback — the pin must live where the log
+  writer cannot rewrite it. Pid reuse can make a dead lock holder look
+  alive: recovery then waits for the timeout (fail closed), never
+  corrupts.
+- **Risk budget with decay**: integer milli-points; debit =
+  base(tier) + ceil(amount/unit) points + recipient-novelty. Linear
+  refill over monotonic high-water logical time, capped at capacity;
+  clock rollback refills nothing and cannot resurrect an expired
+  envelope; future-clock poison beyond the signed skew bound halts
+  without advancing logical time (display included), and recovery from
+  an idle-longer-than-skew halt is an issuer-signed `recoverClock` doc,
+  never silent acceptance. A recovery target far in the future refills
+  only to capacity and expires envelope/children/tokens — it grants
+  nothing beyond the cap, and it does not clear an anomaly halt. Decay
+  during a halt is normal capped decay. Debit above the per-action cap
+  or above spendable budget escalates, never allows. Sustained auto
+  rate is bounded by refill rate plus one capacity burst; slow-drip
+  under velocity still dies on budget.
+- **Combined caps + universal replay**: engine records spend and
+  call/presenter/cert/token burns for **every** gateway allow.
+  Period/global/call caps are checked against the union of gate spend
+  and engine spend on human, Tier 0/1, and Tier 2 auto paths, so Tier 2
+  auto spend cannot be split past a cap by a later human/Tier 1 allow.
+  A burned callId/nonce can never allow again through any path
+  (Tier 2-auto then Tier 1 re-execution of one callId is refused).
+- **Anomaly halt**: velocity burst, recipient churn, and amount spike
+  vs rolling median trip a fail-closed halt cleared only by an
+  issuer/named-approver signed reset bound to the exact haltId, rate
+  limited to 3 signed resets per rolling logical hour — the limit
+  persists across restart. Repeated refusals suspend auto mode for one
+  refusal window and then auto-resume (liveness: malformed-proposal
+  spray cannot permanently DoS auto mode; the suspension holds while
+  the spray continues, and a signed reset clears sooner). Reset never
+  restores budget/revocations. Human-approved actions do **not** teach
+  known-recipient or amount baselines (baseline poisoning fence).
+  Delegated children inherit the parent amount-spike baseline (pass 2:
+  delegation no longer resets it); known-recipient novelty stays
+  per-agent. Window/spend history is retained to a 7-day horizon and
+  signed anomaly/policy period windows are compile-capped there, so a
+  successor narrowing a fence by lengthening its window still counts
+  retained history. Auto-path baseline ramp and recipient aliasing
+  remain bounded only by
+  budget debit, per-action cap, policy caps, and churn counting exact
+  recipient strings — the host must canonicalize recipient identity;
+  args-level destination aliasing is executor semantics, not detectable
+  here.
+- **Simulation**: `simulate()` projects verdicts + budget/anomaly state
+  on a cloned ledger without mutating engine/gate/executor state,
+  burning nonces, or emitting receipts, and reports the exact budget
+  exhaustion index. With presented material per item it also projects
+  the **gate** verdict purely (forbids, period/global/call caps,
+  capability, presenter, tier, evidence, cert/token binding, replay,
+  combined caps, allowance/ask-first fence). Gate pause and
+  approver/capability revocation are projected from the gate runtime
+  snapshot at simulation start (pass 3: a paused gate or revoked
+  approver/capability no longer projects an allow, and escalate
+  projections carry their divergence label instead of claiming
+  exactness); remaining divergence is labelled per item (gate
+  refusal-rate state, admin acts after simulation, cert
+  allowanceHash drift, approval rendering, session-minted proof,
+  gate clock, delegation sweep projection). Without presented material
+  `gateNotSimulated` is true and a projected allow can still be
+  gate-refused. Round 3 differential fuzz (3 seeds × 60 random
+  proposals, simulated then executed for real) asserts verdict, tier,
+  debit, projected budget, and exhaustion index match exactly.
+- **Policy/envelope diff**: narrowing auto-accepted; widening (budget,
+  ceiling, refill, anomaly fences, actions, expiry, ask-first grant,
+  ...) requires an issuer-signed ack bound to old+new policy and
+  envelope hashes and the exact widening list.
+  `compileAutonomousPolicyUpdate` wraps the existing
+  `compilePolicyUpdate`/`diffPolicy`. Installing an envelope whose
+  capacity is below live child reservations is refused.
+- **Revocation cascade**: issuer-signed revocation of envelope, agent,
+  or capability takes effect immediately on every action (human path
+  included for agent/capability, so pre-revocation approvals are
+  refused) and **cascades to the whole delegation subtree**: revoking a
+  parent envelope blocks child/grandchild auto and pending executions;
+  revoking a parent agent blocks every path and releases reservations.
+  Un-revoke only via a new signed envelope with a higher epoch;
+  capability revocations persist; a child bound to a revoked ancestor
+  envelope stays dead even after the root recovers under a successor.
+  Pending execution tokens bind capability ids, the named approver
+  (human path), and the ledger partition: approver revocation, gate
+  pause, or capability revocation after allow kills the pending token
+  before execution (pass 2). Envelope revocation and anomaly halt kill
+  pending AUTO tokens; a pending named-human token still executes
+  (human approval is independent of the auto envelope, by design).
+- **Delegation attenuation**: sub-agent delegation only narrows share,
+  ceiling, expiry, and action set, does not inherit the ask-first
+  grant, and is refused while halted or under a revoked
+  parent/ancestor. Child shares are reservations in one shared ledger;
+  a child sub-delegates **only from its own remaining share**
+  (transfer, reserved total unchanged), expiry refunds the delegating
+  entry, and `reserved == sum of live shares <= available` is invariant
+  under random delegation+spend fuzz. Child gateways cannot install
+  envelopes, reset the shared halt, anchor, or prune the log. Resume
+  after restart derives child authority from the persisted signed
+  delegation doc plus the parent-entry chain (pass 2): rewritten
+  entry doc/ancestors/depth in an unsigned store cannot widen it, and
+  pre-pass-2 entries cannot resume (re-delegate). A live child is
+  bound by the CURRENT root envelope on ceiling, actions, expiry,
+  budget/anomaly params, clock-skew bound, and execution-token TTL
+  (pass 3): successor narrowing on any of those binds the child and
+  its pending tokens immediately. Live and resumed child gateways
+  are parity-tested (verdict/debit/share/ceiling identical).
+- **Receipt anchor, pruning, offline verifier**: checker-signed anchor
+  over receipt-log head + count + budget-state hash + ledger counter.
+  `verifyAnchorPin` detects truncation, fork/tamper, stale pins;
+  `verifyAutonomousReceipts` recomputes offline the chain,
+  signatures, kind/tier/verdict/auto consistency, total debit, and
+  (with budget params) exact
+  available-after per epoch segment — refill remainder and refill
+  points are carried on each receipt, so install segments and admin
+  receipts recompute exactly, not approximately. **Pruning (Round 3)**:
+  `pruneReceiptsBelowAnchor(pin)` drops receipts strictly below a
+  verified anchor pin and keeps a checkpoint (count, head hash, total
+  debit, budget available, refill remainder) that the retained log
+  chains from; the verifier validates the pruned log from that
+  checkpoint against the same pin, and pruning beyond the pin, under
+  a forged pin, or under an old pin lacking total-debit/budget binding
+  is refused (make a fresh anchor). Pins bind checkpoint total debit
+  and budget-available at the pinned count; checkpoint field grammar
+  (budget/at/remainder shapes, remainder < 1000 milli-point-ms,
+  checkpoint time not after the first retained receipt) is enforced
+  by the verifier (pass 3), while a checkpoint budget/time forged
+  inside valid ranges with retained receipts remains labelled
+  store-trusted — the retained signed receipts and pin totals are
+  what verify. Without a pin, without
+  budget params, or without expected policy/envelope/budget-state
+  hashes, the verifier returns explicit warnings naming what it did
+  NOT prove — a checkpoint without a pin is trusted unsigned store
+  state. Window arrays and spend events are pruned to the 7-day
+  retention horizon (above), not merely their signed windows. **Hard fence, with numbers**: burns (call/presenter/
+  cert/token/execution/admin nonces), known recipients, and revocations
+  are retained for the ledger lifetime, because pruning a burn reopens
+  replay. Each retained burn is one short string in the store file
+  (tens of bytes; a million allows ≈ tens of MB of burn strings).
+  Receipts are the bulk and are the part pruning bounds: retained
+  receipts are only those since the last anchor the host chose to
+  prune below. Measured (pass 3, 300 auto reads over 300 s, in-memory
+  store): serialized ledger 368,384 bytes = ~1,228 bytes per action
+  all-in (receipt + burns + window/spend arrays), and ~25 ms per
+  action at that size because each store transaction serializes and
+  hashes the whole ledger — per-action cost is O(ledger), so total
+  load cost grows quadratically until receipts are pruned below an
+  anchor. A million unpruned allows would be ~1.2 GB serialized by
+  linear extrapolation of the measured per-action bytes (estimate,
+  not a measurement at that scale); anchor/prune cadence is therefore
+  a load-bearing host duty, not housekeeping. Anchor cadence is a
+  host duty; a pin below the checkpoint can no longer have its head
+  re-verified and the verifier says so instead of silently accepting.
+  Engine receipts remain a separate log from gate receipts; a Tier 2
+  auto allow is a gate escalate receipt plus an engine allow receipt.
+- **Executor snapshot binding + gateway**: an allow mints a single-use
+  execution token bound to the exact snapshot hash
+  (tool+args+recipient+amount+agent+call), envelope/epoch, and expiry.
+  The token burn is committed to the store **before** the executor
+  runs. `execute()` refuses missing/forged/replayed/expired tokens,
+  snapshot mismatch, envelope/delegation expiry after allow, and
+  revocation/halt/pause after allow. The executor contract is
+  synchronous: a thenable return or a throw is reported as outcome
+  UNKNOWN (partial/async execution possible), never as success or as
+  proven non-execution, and the token stays burned. If the execute
+  burn-commit itself throws, `call()` returns the result plus token
+  for exactly-once recovery after restart; the executor never ran.
+  If the evaluate commit throws, no token is handed out and nothing
+  executed; after restart the budget is intact and a fresh call
+  (fresh callId — the gate may have burned its own call state)
+  succeeds exactly once (pass 3). Legacy artefacts fail closed:
+  pre-pass-3 execution tokens refuse (TTL <= 1h), pre-pass-3 ledgers
+  backfill their ledger identity on first restart.
+  **Honest fence: this is an in-process
+  reference only.** Real complete mediation needs host/process
+  isolation so the agent cannot reach the executor, the gate, or
+  another gateway except through this path; nothing here proves that,
+  and same-process code can still build its own gate/gateway with
+  chosen keys (host-trust assumption above).
+
+Honest limits, not hidden: classification unions rule effects into
+every tool for an action, so a legitimately broader rule over-tiers
+narrower tools and auto escalates where the gate alone would allow
+(fail closed; compile-time warning names it; named-human path
+unaffected). Envelope parameters are human judgement — a
+budget signed too large is a leash too long, and nothing here proves the
+actions inside it are wise, correctly classified, or harmless. Registry
+honesty, key custody, host trust, complete mediation, recipient
+canonicalization, and anchor-pin storage are all load-bearing and
+undischarged (assumptions inventory below). Gate/engine clock divergence
+is not detectable from inside: the host must share one clock. Simulation
+divergence is labelled per item, not zero. The human path bypasses
+budget and halt by design (named-human approval is the escalation
+path), bounded by combined caps, revocation cascade, and replay burns.
+
+Autonomous claim fences: no "human-free", "safe autonomy", "Article Zero
+compliant", or production claim. **Yard prototype only; no Neuron
+affiliation or integration, no live chain, no money, no
+person-protection claim.**
+
 ## Run it
 
 ```sh
 node src/cli.ts   # synthetic end-to-end demo
-npm test          # builder tests (94)
+npm test          # 231 tests (94 pre-autonomous + 20 Round 1 + 27 Round 2 + 17 Round 3 + 29 RA pass 1 + 24 RA pass 2 + 20 RA pass 3)
 ```
 
 Node 22+, TypeScript via native type stripping, zero dependencies.
@@ -339,15 +638,21 @@ Node 22+, TypeScript via native type stripping, zero dependencies.
    signers trusting a poisoned clock can still floor time.
 8. **Store**: atomicity/durability of the host store, single-host file
    lock (stale-steal race remains inspection-level), deletion = reset,
-   multi-process = bring a real DB. Retention is policy-lifetime for
+   multi-process = bring a real DB. Sharing matrix (pass 3, measured):
+   shared gate store + separate engine stores = double budget (total
+   debit can exceed one capacity; host singleton duty) but approver
+   revocation propagates; separate gate stores + shared engine store
+   = one budget and combined caps hold, but gate-admin revocation
+   does not propagate between gates. Both stores must be shared for
+   both properties. Retention is policy-lifetime for
    call ids/admin nonces and floor-bounded for spend/nonces; evaluate
    cost is O(retained calls) with a canonical-hash cliff (numbers
    above). No degraded mode: every halt is fail-closed and
    issuer-recovery-dependent.
 9. **Neuron substrate**: devnet/docs behaviour is unproven. No Neuron
    integration, SDK, testnet, receipt-schema byte-compatibility, or
-   allowance semantics have been observed. runtime partner terms are pending;
-   written terms + SDK/testnet/receipt schema come before any further
+   allowance semantics have been observed. Written terms +
+   SDK/testnet/receipt schema come before any further
    Neuron-specific build, or the frame pivots generic.
 10. **Policy correctness**: a wrong policy faithfully enforced still
     harms. Compiler warnings compile anyway in several footgun cases.
@@ -427,10 +732,13 @@ explicit floor value and warning ack, never automated from the host
 clock), are regression-tested not to refill caps or resurrect burned
 admin nonces under floor-bounded retention and monotonic logical
 time; the WYSIWYS rendering hard-caps at 6000 chars with the payload
-hash line always present. 94 builder tests pass, including
+hash line always present. 231 tests pass, including
 regressions for rounds 1-3 breaks, reverse-audit pass 1 P0/L1-L7,
-pass 2 M1-M3 plus residuals, and pass 3 N1/N2; a further reverse
-audit must re-attack these fixes before any stronger wording. No
+pass 2 M1-M3 plus residuals, pass 3 N1/N2, autonomous-mode
+reverse-audit pass 1/2/3, and a seeded differential fuzz (40
+sequences x 60 ops) over auto/human/delegate/revoke/halt-reset/
+restart/install sequences; a further reverse audit must re-attack
+these fixes before any stronger wording. No
 Neuron integration, no live chain, no money, no formal proof, no
 production or person-protection claim.
 Complete mediation, registry honesty, key custody, pin distribution,

@@ -261,7 +261,7 @@ test("L3 admin monotonic clock + L4 revoked approver loses admin", () => {
     target: null, policyHash: g.policy.policyHash, nonce,
     issuedAt: EVAL - 1000, expiresAt: EVAL + 300_000 });
   assert.equal(g.gate.pause(approverPause("ap-1")).ok, true);
-  assert.equal(g.gate.revokeApprover("Lauren", g.admin("revoke_approver", "Lauren")).ok, true);
+  assert.equal(g.gate.revokeApprover("ApproverA", g.admin("revoke_approver", "ApproverA")).ok, true);
   assert.equal(g.gate.pause(approverPause("ap-2")).ok, false, "revoked approver cannot pause");
   const revokeCap = signAdmin(g.approver, { v: 1, action: "revoke_capability", target: "cap1",
     policyHash: g.policy.policyHash, nonce: "ap-3",
@@ -278,11 +278,11 @@ test("WYSIWYS: rendering binds recipient/amount/effect/expiry; mismatch refuses"
     irreversibleOnPerson: true };
   const rendering = approvalRenderingFor({ proposal: p,
     effectiveEffects: ["external_send", "irreversible_person"], tier: 3,
-    expiresAt: EVAL + 300_000, approver: "Lauren", policy: f.policy,
+    expiresAt: EVAL + 300_000, approver: "ApproverA", policy: f.policy,
     evidence: [f.memoryEvidence()],
     capabilityChainHash: chainHashOf(f.chain), capabilityTierCeiling: 1 });
   for (const line of ["Recipient: person-x", "Effect: irreversible_person",
-    "Arg text: \"final notice\"", "Expires: ", "Approver: Lauren",
+    "Arg text: \"final notice\"", "Expires: ", "Approver: ApproverA",
     `Policy hash: ${f.policy.policyHash}`, "Evidence: memory:",
     "Capability chain hash: "])
     assert.ok(rendering.includes(line), rendering);
@@ -293,7 +293,7 @@ test("WYSIWYS: rendering binds recipient/amount/effect/expiry; mismatch refuses"
   assert.equal(presented.approvalToken.doc.rendering, rendering);
   // Token whose rendering shows a different recipient than the payload.
   const p2 = { ...p, callId: "wys-2" };
-  const badToken = approvalTokenFor(f.approver, { approver: "Lauren", proposal: p2,
+  const badToken = approvalTokenFor(f.approver, { approver: "ApproverA", proposal: p2,
     policy: f.policy, capabilityChain: f.chain, evidence: [f.memoryEvidence()], tier: 3,
     nonce: "wys-bad", issuedAt: EVAL - 1000, expiresAt: EVAL + 300_000,
     extra: { rendering: rendering.replace("person-x", "person-y") } });
@@ -322,7 +322,7 @@ test("state bounds: spend/nonce pruning with safe retention; call ids retained; 
     issuedAt: now - 1000, expiresAt: now + 300_000,
     warningAck: CLOCK_FLOOR_WARNING_ACK });
   const checkpointCo = signClockFloorCoSignature(f.approver, { v: 1,
-    action: "clock_checkpoint_cosign", approver: "Lauren",
+    action: "clock_checkpoint_cosign", approver: "ApproverA",
     policyHash: f.policy.policyHash, target: String(now), adminNonce: "ckpt-1",
     warningAck: CLOCK_FLOOR_WARNING_ACK,
     issuedAt: now - 1000, expiresAt: now + 300_000 });

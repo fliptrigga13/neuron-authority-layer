@@ -125,13 +125,13 @@ test("B6 signed evidence: fabricated/name-only/stranger-signed refuse Tier 3", (
   const p: Proposal = { agentId: f.agentId, callId: "t3", tool: "messenger", action: "send_message",
     effect: "irreversible_person", args: { text: "final" }, recipient: "person-x", irreversibleOnPerson: true };
   const fabricated = { kind: "memory", hash: hashJson("made-up"), source: "attacker",
-    issuedAt: EVAL - 1000, expiresAt: EVAL + 600_000, approvedBy: "Lauren",
-    signer: "Lauren", signerPublicKeyHex: f.approver.publicKeyHex, signatureHex: "0".repeat(128) };
+    issuedAt: EVAL - 1000, expiresAt: EVAL + 600_000, approvedBy: "ApproverA",
+    signer: "ApproverA", signerPublicKeyHex: f.approver.publicKeyHex, signatureHex: "0".repeat(128) };
   let r = f.gate.evaluate(p, f.present(p, 3, { evidence: [fabricated as never] }));
   assert.equal(r.verdict, "refuse"); assert.equal(r.reasonCode, "evidence_unsigned");
   const stranger = generateTestKey("TEST stranger");
-  const strangerSigned = signEvidence(stranger, "Lauren", { kind: "memory", hash: hashJson("x"),
-    source: "attacker", issuedAt: EVAL - 1000, expiresAt: EVAL + 600_000, approvedBy: "Lauren" });
+  const strangerSigned = signEvidence(stranger, "ApproverA", { kind: "memory", hash: hashJson("x"),
+    source: "attacker", issuedAt: EVAL - 1000, expiresAt: EVAL + 600_000, approvedBy: "ApproverA" });
   r = f.gate.evaluate(p, f.present(p, 3, { evidence: [strangerSigned] }));
   assert.equal(r.verdict, "refuse"); assert.equal(r.reasonCode, "evidence_unsigned");
   r = f.gate.evaluate(p, f.present(p, 3, { evidence: [f.memoryEvidence()] }));
@@ -265,7 +265,7 @@ test("compiler guards: ask-first cap, Tier3 floor, key separation, read cap, fre
   assert.throws(() => compilePolicy(signed(f.issuer, DOMAINS.policy, noAggregate), f.trusted), PolicyError);
   const noTier3Ev: PolicyDoc = { ...f.doc, evidence: { ...f.doc.evidence, requiredTier3: [] } };
   assert.throws(() => compilePolicy(signed(f.issuer, DOMAINS.policy, noTier3Ev), f.trusted), PolicyError);
-  const issuerApprover: PolicyDoc = { ...f.doc, approvers: [{ name: "Lauren", publicKeyHex: f.issuer.publicKeyHex }] };
+  const issuerApprover: PolicyDoc = { ...f.doc, approvers: [{ name: "ApproverA", publicKeyHex: f.issuer.publicKeyHex }] };
   assert.throws(() => compilePolicy(signed(f.issuer, DOMAINS.policy, issuerApprover), f.trusted), PolicyError);
   assert.throws(() => compilePolicy(signed(f.issuer, DOMAINS.policy, { ...f.doc, backdoor: true } as never), f.trusted), PolicyError);
   const r = f.gate.evaluate(f.read(), {});

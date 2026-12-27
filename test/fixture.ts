@@ -17,7 +17,7 @@ export const SUB_ID = hashJson("sub-agent");
 export function fixture(policyOverrides: Partial<PolicyDoc> = {},
   gateOpts: { store?: AuthorityStore; now?: () => number; session?: boolean } = {}) {
   const issuer = generateTestKey("TEST issuer");
-  const approver = generateTestKey("TEST approver Lauren");
+  const approver = generateTestKey("TEST approver ApproverA");
   const agent = generateTestKey("TEST agent");
   const sub = generateTestKey("TEST sub-agent");
   const checker = generateTestKey("TEST checker");
@@ -25,7 +25,7 @@ export function fixture(policyOverrides: Partial<PolicyDoc> = {},
   const doc: PolicyDoc = {
     v: 3, issuer: issuer.name, version: 1,
     issuedAt: NOW, expiresAt: NOW + 86_400_000,
-    approvers: [{ name: "Lauren", publicKeyHex: approver.publicKeyHex }],
+    approvers: [{ name: "ApproverA", publicKeyHex: approver.publicKeyHex }],
     agents: [
       { agentId: AGENT_ID, publicKeyHex: agent.publicKeyHex },
       { agentId: SUB_ID, publicKeyHex: sub.publicKeyHex },
@@ -99,10 +99,10 @@ export function fixture(policyOverrides: Partial<PolicyDoc> = {},
   const memoryEvidence = (extra: Partial<UnsignedEvidence> = {}): EvidenceCommitment => {
     const doc: Record<string, unknown> = {
       kind: "memory", hash: hashJson("memory-record-1"), source: "synthetic-memory",
-      issuedAt: EVAL - 1000, expiresAt: EVAL + 600_000, approvedBy: "Lauren", ...extra,
+      issuedAt: EVAL - 1000, expiresAt: EVAL + 600_000, approvedBy: "ApproverA", ...extra,
     };
     for (const k of Object.keys(doc)) if (doc[k] === undefined) delete doc[k];
-    return signEvidence(approver, (extra.approvedBy as string) ?? "Lauren", doc as UnsignedEvidence);
+    return signEvidence(approver, (extra.approvedBy as string) ?? "ApproverA", doc as UnsignedEvidence);
   };
 
   let certSeq = 0;
@@ -119,7 +119,7 @@ export function fixture(policyOverrides: Partial<PolicyDoc> = {},
   const tokenFor = (p: Proposal, tier: 2 | 3,
     opts: { nonce?: string; evidence?: EvidenceCommitment[];
       chain?: Signed<CapabilityDoc>[] | null; extra?: Partial<ApprovalTokenDoc> } = {}) =>
-    approvalTokenFor(approver, { approver: "Lauren", proposal: p, policy,
+    approvalTokenFor(approver, { approver: "ApproverA", proposal: p, policy,
       capabilityChain: opts.chain === null ? null : (opts.chain ?? chain),
       evidence: opts.evidence ?? [], tier, nonce: opts.nonce ?? `n-${++nonceSeq}`,
       issuedAt: EVAL - 1000, expiresAt: EVAL + 300_000, extra: opts.extra });

@@ -36,19 +36,41 @@ for the direction, not a shipped compiler.
   stores, and plugin callbacks halt or return not-ok, never throw
   through the gate.
 
+## Autonomous mode (v2): zero human per action, inside a signed budget
+
+Human signs policy and an autonomous envelope once. Then the machine
+runs alone inside a signed risk budget: deterministic auto-tiering,
+cumulative risk debit with time decay (clock rollback never refills),
+anomaly halt with signed reset, dry-run simulation with labelled
+divergence, policy-diff widening only with issuer-signed ack, immediate
+signed revocation, delegation that only narrows and shares one ledger
+(no double-spend), receipt anchor pins with pruning, single-use
+executor-snapshot-bound tokens, and a complete-mediation gateway
+reference (in-process only; real mediation needs host isolation).
+
+Tier 3, irreversible or person-affecting, has no auto path at any
+budget: named human approval bound to the exact payload, always.
+Exceptions, human returns for: halt reset, envelope expiry renewal, widening ack, revocation/pause, clock recovery, capability/evidence issuance,
+anchor/prune duties. Everything else inside budget needs no human.
+
+Persistent signed ledger: restart does not refill budget or clear
+halt/revocation. Host must share one gate store and one engine store;
+separate engine partitions double the budget (proven, documented).
+
 ## Run it
 
 Node 22+, zero dependencies, TypeScript via native type stripping.
 
 ```sh
-npm test          # 94 builder tests
+npm test          # 231 tests
 node src/cli.ts   # synthetic end-to-end demo
 ```
 
 ## Proof state
 
-94 builder tests pass, including regressions for three swarm rounds of
-adversarial breaks and reverse-audit fixes. Three identical runs.
+231 tests pass: 94 base checker, 64 autonomous-mode build rounds,
+73 reverse-audit adversarial probes (24 breaks found and fixed across
+three audit passes). Three identical runs.
 That is determinism evidence on synthetic cases, not battle proof,
 not independent verification of this final build, and not a security
 guarantee. See `REVERSE-AUDIT.md` for the audit summary and

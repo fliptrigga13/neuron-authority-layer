@@ -45,7 +45,7 @@ test("N1: ratchet + issuer checkpoint at poisoned time cannot floor, prune, or r
   assert.match(issuerOnly.reason, /dual issuer\+approver/);
   // Co-signature over the wrong explicit floor value: refused.
   const wrongTargetCo = signClockFloorCoSignature(f.approver, { v: 1,
-    action: "clock_checkpoint_cosign", approver: "Lauren",
+    action: "clock_checkpoint_cosign", approver: "ApproverA",
     policyHash: f.policy.policyHash, target: String(poisoned - 1000),
     adminNonce: "n1-ck-3", warningAck: CLOCK_FLOOR_WARNING_ACK,
     issuedAt: poisoned - 1000, expiresAt: poisoned + 300_000 });
@@ -89,7 +89,7 @@ test("N1: dual-signed checkpoint works; replay and revoked co-signer refuse; lar
     issuedAt: now - 1000, expiresAt: now + 300_000,
     warningAck: CLOCK_FLOOR_WARNING_ACK });
   const co = signClockFloorCoSignature(f.approver, { v: 1,
-    action: "clock_checkpoint_cosign", approver: "Lauren",
+    action: "clock_checkpoint_cosign", approver: "ApproverA",
     policyHash: f.policy.policyHash, target: String(now),
     adminNonce: "n1-ck-ok", warningAck: CLOCK_FLOOR_WARNING_ACK,
     issuedAt: now - 1000, expiresAt: now + 300_000 });
@@ -107,14 +107,14 @@ test("N1: dual-signed checkpoint works; replay and revoked co-signer refuse; lar
   let now2 = EVAL;
   const g = fixture({}, { now: () => now2 });
   g.gate.evaluate(g.read(), { capabilityChain: g.chain });
-  assert.equal(g.gate.revokeApprover("Lauren", g.admin("revoke_approver", "Lauren")).ok, true);
+  assert.equal(g.gate.revokeApprover("ApproverA", g.admin("revoke_approver", "ApproverA")).ok, true);
   now2 = EVAL + 60_000;
   const doc2 = signAdmin(g.issuer, { v: 1, action: "clock_checkpoint",
     target: String(now2), policyHash: g.policy.policyHash, nonce: "n1-ck-rev",
     issuedAt: now2 - 1000, expiresAt: now2 + 300_000,
     warningAck: CLOCK_FLOOR_WARNING_ACK });
   const co2 = signClockFloorCoSignature(g.approver, { v: 1,
-    action: "clock_checkpoint_cosign", approver: "Lauren",
+    action: "clock_checkpoint_cosign", approver: "ApproverA",
     policyHash: g.policy.policyHash, target: String(now2),
     adminNonce: "n1-ck-rev", warningAck: CLOCK_FLOOR_WARNING_ACK,
     issuedAt: now2 - 1000, expiresAt: now2 + 300_000 });
@@ -135,7 +135,7 @@ test("N1: dual-signed checkpoint works; replay and revoked co-signer refuse; lar
     ...(warningAck !== undefined ? { warningAck } : {}) });
   assert.equal(h.gate.recoverClock(now3, recDoc("n1-rec-big-1")).ok, false);
   const recCo = signClockFloorCoSignature(h.approver, { v: 1,
-    action: "clock_recovery_cosign", approver: "Lauren",
+    action: "clock_recovery_cosign", approver: "ApproverA",
     policyHash: h.policy.policyHash, target: String(now3),
     adminNonce: "n1-rec-big-2", warningAck: CLOCK_FLOOR_WARNING_ACK,
     issuedAt: now3 - 1000, expiresAt: now3 + 300_000 });
@@ -148,7 +148,7 @@ test("N2: max-size args rendering hard-caps at 6000 chars and always carries the
   const f = fixture();
   const render = (p: Proposal) => approvalRenderingFor({ proposal: p,
     effectiveEffects: ["money"], tier: 2, expiresAt: EVAL + 300_000,
-    approver: "Lauren", policy: f.policy, evidence: [],
+    approver: "ApproverA", policy: f.policy, evidence: [],
     capabilityChainHash: "a".repeat(64), capabilityTierCeiling: 1 });
   // Probe D3 shape: 40 args x 200 chars (previously 6,022 chars with
   // the Payload hash line truncated off entirely).

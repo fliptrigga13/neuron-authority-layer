@@ -10,6 +10,10 @@ import { signEvidence } from "./evidence.ts";
 import { buildBatch, checkReceiptProof, makeHeadPin, nextChain, proveReceipt } from "./neuron.ts";
 import { verifyApprovalLog } from "./verify.ts";
 import { errorText, hashJson } from "./canonical.ts";
+import {
+  AutonomousGateway, compileAutonomousEnvelope, signAutonomousEnvelope,
+  signHaltReset, type AutonomousEnvelopeDoc,
+} from "./autonomous.ts";
 
 const now = Date.now();
 const issuer = generateTestKey("TEST issuer");
@@ -24,7 +28,7 @@ const subId = hashJson("synthetic-sub-agent");
 
 const policyDoc: PolicyDoc = {
   v: 3, issuer: issuer.name, version: 1, issuedAt: now, expiresAt: now + 7 * 24 * 3600_000,
-  approvers: [{ name: "Lauren", publicKeyHex: approver.publicKeyHex }],
+  approvers: [{ name: "ApproverA", publicKeyHex: approver.publicKeyHex }],
   agents: [{ agentId, publicKeyHex: agentKey.publicKeyHex }, { agentId: subId, publicKeyHex: subKey.publicKeyHex }],
   evidenceIssuers: [{ name: "TEST evidence issuer", publicKeyHex: evidenceIssuer.publicKeyHex, kinds: ["model", "tool", "payment", "data"] }],
   checkerPublicKeyHex: checker.publicKeyHex,
@@ -81,7 +85,7 @@ const present = (p: Proposal, tier: 2 | 3, nonce: string, evidence: ReturnType<t
   capabilityChain: chain, evidence, presenterProof: proof(p),
   certificate: buildCertificate({ proposal: p, policy, capabilityChain: chain, evidence,
     allowanceHash: gate.allowanceHashFor(p.action), tier, nonce: `cert-${nonce}`, expiresAt: now + 300_000 }),
-  approvalToken: approvalTokenFor(approver, { approver: "Lauren", proposal: p, policy,
+  approvalToken: approvalTokenFor(approver, { approver: "ApproverA", proposal: p, policy,
     capabilityChain: chain, evidence, tier, nonce, issuedAt: now, expiresAt: now + 300_000 }),
 });
 const base = () => ({ agentId: subId, callId: `call-${++call}` });
@@ -107,8 +111,8 @@ show("unknown tool", gate.evaluate(unknownP, { capabilityChain: chain, presenter
 const personAction: Proposal = { ...base(), tool: "messenger", action: "send_message",
   effect: "irreversible_person", args: { to: "synthetic-person", text: "final notice" },
   recipient: "synthetic-person", irreversibleOnPerson: true };
-const memory = [signEvidence(approver, "Lauren", { kind: "memory", hash: hashJson("synthetic-memory"),
-  source: "synthetic", issuedAt: now, expiresAt: now + 600_000, approvedBy: "Lauren" })];
+const memory = [signEvidence(approver, "ApproverA", { kind: "memory", hash: hashJson("synthetic-memory"),
+  source: "synthetic", issuedAt: now, expiresAt: now + 600_000, approvedBy: "ApproverA" })];
 show("tier3 irreversible on person, no approval", gate.evaluate(personAction,
   { capabilityChain: chain, evidence: memory, presenterProof: proof(personAction) }));
 show("tier3 with bound named approval + signed evidence", gate.evaluate(personAction, present(personAction, 3, "demo-nonce-4", memory)));
@@ -138,4 +142,91 @@ console.log(`\nreceipts: ${gate.receipts.length} verdicts: ${JSON.stringify(logC
 console.log(`offline log verify vs pins: ok=${logCheck.ok} ${logCheck.problems.join("; ")}; truncated: ok=${truncCheck.ok}; no pins: ok=${noPinCheck.ok}`);
 
 console.log("salted hash-only receipts: no plaintext proposal/args/recipient/amount in the log above (metadata/reasons visible; salt disclosed only in an opted-in audit bundle)");
+
+/* ---- Autonomous mode demo (Round 3): human signs once ---- */
+console.log("\n--- autonomous mode (synthetic yard) ---");
+{
+  // A second gate for the root agent, same signed policy. The human
+  // (issuer) signs ONE envelope: ceiling Tier 2, explicit ask-first
+  // grant, risk budget, anomaly fences, expiry. After that, actions
+  // inside budget run with zero per-action human. Exceptions, exact:
+  // Tier 3 named-human, halt reset, expiry renewal, widening ack,
+  // revocation/pause, clock recovery (see README). Tier 3 never autos.
+  const autoGate = new ApprovalGate(policy, { checkerKey: checker });
+  const cap2: CapabilityDoc = { ...rootCap, id: "cap-auto", maxAmount: "5000000",
+    tierCeiling: 2, delegationDepthRemaining: 1 };
+  delete (cap2 as Record<string, unknown>).recipients;
+  const autoChain = [mintCapability(issuer, cap2, { policy })];
+  const envelopeDoc: AutonomousEnvelopeDoc = {
+    v: 1, issuer: issuer.name, agentId, policyHash: policy.policyHash,
+    epoch: 1, issuedAt: now, expiresAt: now + 3600_000, autoTierCeiling: 2,
+    actions: ["read", "pay_tool", "send_message"], askFirstAutoGranted: true,
+    budget: { capacityMilli: 100_000, refillMilliPerSecond: 1000,
+      perActionDebitCapMilli: 60_000, amountUnitBaseUnits: "100000",
+      baseDebitMilli: { tier0: 100, tier1: 1000, tier2: 5000 }, noveltyDebitMilli: 2000 },
+    anomaly: { velocityWindowMs: 60_000, velocityMaxAutoActions: 4,
+      refusalWindowMs: 60_000, refusalMax: 100, churnWindowMs: 60_000,
+      churnMaxNewRecipients: 100, spikeFactor: 5, spikeMinAmount: "2000000" },
+    maxClockSkewMs: 3600_000, executionTokenTtlMs: 300_000, maxDelegationDepth: 1,
+  };
+  const envelope = compileAutonomousEnvelope(
+    signAutonomousEnvelope(issuer, envelopeDoc), policy);
+  const gateway = new AutonomousGateway(autoGate, envelope, { checkerKey: checker });
+  console.log("autonomous: human signs once (envelope ceiling Tier 2, budget 100 points, ask-first grant explicit; exceptions: Tier 3/halt reset/renewal/widening ack/revocation/clock recovery)");
+  let autoCall = 0;
+  const autoPay = (amount: string): Proposal => ({ agentId, callId: `auto-${++autoCall}`,
+    tool: "paid_api", action: "pay_tool", effect: "money",
+    args: { endpoint: "/v1/data" }, amount, mint: "SyntheticMint", recipient: PAYEE });
+  const autoProof = (p: Proposal) => presenterProofFor(agentKey,
+    { proposal: p, capabilityChain: autoChain, policy,
+      nonce: `auto-proof-${p.callId}`, issuedAt: now, expiresAt: now + 300_000 });
+  const presentAuto = (p: Proposal) =>
+    ({ capabilityChain: autoChain, presenterProof: autoProof(p) });
+  const must = (label: string, cond: boolean) => {
+    if (!cond) throw new Error(`demo assertion failed: ${label}`);
+  };
+  // Dry-run first: projected verdicts, zero state change.
+  const dryItems = [autoPay("500000"), autoPay("2000000")].map((p) =>
+    ({ proposal: p, presented: presentAuto(p) }));
+  const dry = gateway.simulate(dryItems);
+  console.log(`dry-run simulate -> ${dry.results.map((r) => `${r.verdict}/${r.reasonCode}`).join(", ")}; projected budget ${dry.projectedAvailableMilli} milli-points; state unchanged: ${dry.stateHashBefore === dry.stateHashAfter}`);
+  must("dry-run projects two allows", dry.results.every((r) => r.verdict === "allow"));
+  must("dry-run mutates nothing", dry.stateHashBefore === dry.stateHashAfter);
+  // Real auto actions inside budget: zero per-action human (exceptions above).
+  const p1 = autoPay("500000");
+  const r1 = gateway.call(p1, presentAuto(p1));
+  console.log(`auto tier1 pay 0.50, no human -> ${r1.result.verdict} debit=${r1.result.debitMilli} executed=${r1.execution?.ok}`);
+  must("tier1 auto allow+execute", r1.result.verdict === "allow" && r1.execution?.ok === true);
+  const p2 = autoPay("2000000");
+  const r2 = gateway.call(p2, presentAuto(p2));
+  console.log(`auto tier2 pay 2.00 above ask-first, no human -> ${r2.result.verdict}/${r2.result.reasonCode} debit=${r2.result.debitMilli} executed=${r2.execution?.ok}`);
+  must("tier2 auto allow+execute", r2.result.reasonCode === "allow_auto_tier2" && r2.execution?.ok === true);
+  // Tier 3: escalates to the named human, never auto at any budget.
+  const person: Proposal = { agentId, callId: `auto-${++autoCall}`, tool: "messenger",
+    action: "send_message", effect: "irreversible_person",
+    args: { to: "synthetic-person", text: "final" },
+    recipient: "synthetic-person", irreversibleOnPerson: true };
+  const r3 = gateway.call(person, presentAuto(person));
+  console.log(`tier3 escalates to named human (${r3.result.escalation?.approvers.join(", ")}) -> ${r3.result.verdict}/${r3.result.reasonCode}, executed=${r3.execution?.ok ?? false}`);
+  must("tier3 escalates, never executes", r3.result.verdict === "escalate" && !r3.execution);
+  // Anomaly halt: velocity burst (max 4 auto actions/minute here).
+  let halted = false;
+  for (let i = 0; i < 6 && !halted; i++) {
+    const rp: Proposal = { agentId, callId: `auto-${++autoCall}`, tool: "search",
+      action: "read", effect: "read", args: { q: "neuron" } };
+    const rr = gateway.call(rp, presentAuto(rp));
+    if (rr.result.reasonCode === "anomaly_halt") halted = true;
+  }
+  console.log(`anomaly halt on velocity burst -> halted=${gateway.halted}; budget left ${gateway.budgetState().availableMilli} milli-points`);
+  must("velocity burst halts auto mode", halted && gateway.halted);
+  // Signed reset by the issuer resumes auto mode; budget is not restored.
+  const reset = gateway.resetHalt(signHaltReset(issuer, {
+    v: 1, issuer: issuer.name, policyHash: policy.policyHash,
+    envelopeHash: envelope.envelopeHash, haltId: gateway.haltId!,
+    nonce: "demo-reset-1", issuedAt: now, expiresAt: now + 300_000 }));
+  console.log(`signed reset -> ok=${reset.ok}; auto resumes inside remaining budget`);
+  must("signed reset clears halt", reset.ok && !gateway.halted);
+  console.log("autonomous demo done: sign once, auto inside budget, Tier 3 to named human, anomaly halt + signed reset. Yard prototype; no Neuron affiliation or integration claim.");
+}
+
 console.log("\nSynthetic only. No live chain, money, sends, or public push. TEST keys discarded.");

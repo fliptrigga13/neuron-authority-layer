@@ -741,6 +741,19 @@ export class ApprovalGate {
     catch { return true; } // corrupt store: fail closed
   }
   toolRegistration(tool: string): ToolRegistration | undefined { return this.#policy.toolsByName.get(tool); }
+  /** Runtime admin state (pause / capability / approver revocations)
+   * without audit-export material. Autonomous execute() consults this
+   * so a pending execution token dies when the gate is paused or its
+   * approver/capability is revoked after allow (reverse-audit pass 2).
+   * Corrupt store fails closed (paused true, revocations unknown-empty
+   * is NOT claimed: callers must treat paused as the stop). */
+  runtimeRevocations(): { paused: boolean; revokedCaps: string[]; revokedApprovers: string[] } {
+    try {
+      const st = this.#store.snapshot(this.#policy.policyHash);
+      return { paused: this.#policy.doc.paused === true || st.paused,
+        revokedCaps: [...st.revokedCaps], revokedApprovers: [...st.revokedApprovers] };
+    } catch { return { paused: true, revokedCaps: [], revokedApprovers: [] }; }
+  }
   /** Raw clock, strictly validated: throwing/non-integer/string clocks
    * yield NaN (callers halt/not-ok), never a silent Date.now fallback. */
   private now(): number {

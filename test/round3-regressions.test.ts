@@ -167,7 +167,7 @@ test("K3 tierCeiling 0, read exception, autoTierCeiling 0: genuine logs verify",
     certificate: buildCertificate({ proposal: p, policy: f.policy, capabilityChain: chain0,
       evidence: [], allowanceHash: f.gate.allowanceHashFor(p.action), tier: 2,
       nonce: "cert-ceiling0", expiresAt: EVAL + 300_000 }),
-    approvalToken: approvalTokenFor(f.approver, { approver: "Lauren", proposal: p, policy: f.policy,
+    approvalToken: approvalTokenFor(f.approver, { approver: "ApproverA", proposal: p, policy: f.policy,
       capabilityChain: chain0, evidence: [], tier: 2, nonce: "n-ceiling0",
       issuedAt: EVAL - 1000, expiresAt: EVAL + 300_000 }),
     presenterProof: f.proofFor(p, f.agent, chain0),
@@ -423,7 +423,7 @@ test("successor inherits pause/revocation/spend; signed reset ack resets; log ne
 
 test("revoked approver evidence invalid; evidence issuer separation enforced", () => {
   const f = fixture();
-  assert.equal(f.gate.revokeApprover("Lauren", f.admin("revoke_approver", "Lauren")).ok, true);
+  assert.equal(f.gate.revokeApprover("ApproverA", f.admin("revoke_approver", "ApproverA")).ok, true);
   const p: Proposal = { agentId: f.agentId, callId: "rev-ev", tool: "messenger",
     action: "send_message", effect: "irreversible_person",
     args: { to: "person-x", text: "hi" }, recipient: "person-x", irreversibleOnPerson: true };
@@ -488,7 +488,7 @@ test("log verifier second line (disclosed payloads): re-signed expired cert/proo
   assert.equal(check(resign(structuredClone(genuine)), [expiredProofPayload]).ok, false, "expired presenter proof");
 
   const tokenSwapPayload = structuredClone(genuinePayload);
-  tokenSwapPayload.approvalToken = approvalTokenFor(f.approver, { approver: "Lauren", proposal: p,
+  tokenSwapPayload.approvalToken = approvalTokenFor(f.approver, { approver: "ApproverA", proposal: p,
     policy: f.policy, capabilityChain: f.chain, evidence: [], tier: 2,
     nonce: genuinePayload.approvalToken!.doc.nonce, issuedAt: EVAL - 1000, expiresAt: EVAL + 300_000,
     extra: { effectiveEffects: ["read"] } });
@@ -656,9 +656,9 @@ test("session exclusivity, admin governance, model receipt freshness", () => {
   const approverPause = signAdmin(f.approver, { v: 1, action: "pause", target: null,
     policyHash: f.policy.policyHash, nonce: "ap-pause", issuedAt: EVAL - 1000, expiresAt: EVAL + 300_000 });
   assert.equal(f.gate.pause(approverPause).ok, true);
-  const approverRevoke = signAdmin(f.approver, { v: 1, action: "revoke_approver", target: "Lauren",
+  const approverRevoke = signAdmin(f.approver, { v: 1, action: "revoke_approver", target: "ApproverA",
     policyHash: f.policy.policyHash, nonce: "ap-revoke", issuedAt: EVAL - 1000, expiresAt: EVAL + 300_000 });
-  assert.equal(f.gate.revokeApprover("Lauren", approverRevoke).ok, false);
+  assert.equal(f.gate.revokeApprover("ApproverA", approverRevoke).ok, false);
   // Stale model receipt halts.
   const g = fixture();
   const stale = g.pay("100000", { modelReceipt: {

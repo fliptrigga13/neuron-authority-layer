@@ -261,7 +261,7 @@ test("residuals: store method swap, plugin unsigned gate, checker-invalid mark, 
   const preRevoke = g.gate.revokeApprover("Nobody", g.admin("revoke_approver", "Nobody"));
   assert.equal(preRevoke.ok, false);
   assert.match(preRevoke.reason, /not a named approver/);
-  assert.equal(g.gate.revokeApprover("Lauren", g.admin("revoke_approver", "Lauren")).ok, true);
+  assert.equal(g.gate.revokeApprover("ApproverA", g.admin("revoke_approver", "ApproverA")).ok, true);
 });
 
 /* ---------------- Privacy ---------------- */
@@ -319,7 +319,7 @@ test("WYSIWYS: homoglyph warning, none-vs-absent, human units, bounded rendering
     amount: "200000", mint: "Mint", recipient: "PayeeA" };
   const render = (p: Proposal) => approvalRenderingFor({ proposal: p,
     effectiveEffects: ["money"], tier: 2, expiresAt: EVAL + 300_000,
-    approver: "Lauren", policy: f.policy, evidence: [],
+    approver: "ApproverA", policy: f.policy, evidence: [],
     capabilityChainHash: "a".repeat(64), capabilityTierCeiling: 1 });
   const good = render(base);
   assert.ok(good.includes("Amount: 200000 base units = 0.200000 TEST Mint (synthetic)"), good);

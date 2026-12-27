@@ -153,6 +153,7 @@ export function compilePolicy(signedPolicy: Signed<PolicyDoc>, trustedIssuers: {
   if (doc.globalPeriodLimit !== undefined) {
     if (parseAmount(doc.globalPeriodLimit) === null) bad("globalPeriodLimit is not a base-units string");
     if (!Number.isInteger(doc.globalPeriodSeconds) || doc.globalPeriodSeconds! <= 0) bad("globalPeriodSeconds must be a positive integer");
+    if (doc.globalPeriodSeconds! > 7 * 86400) bad("globalPeriodSeconds exceeds the 7d period retention horizon (spend history is retained that long so successor period lengthening stays effective)");
   }
   if (doc.mints !== undefined) {
     if (!Array.isArray(doc.mints)) bad("mints must be a list");
@@ -249,6 +250,8 @@ export function compilePolicy(signedPolicy: Signed<PolicyDoc>, trustedIssuers: {
       bad(`rule ${rule.action}: periodLimit and periodSeconds must appear together`);
     if (rule.periodSeconds !== undefined && (!Number.isInteger(rule.periodSeconds) || rule.periodSeconds <= 0))
       bad(`rule ${rule.action}: periodSeconds must be a positive integer`);
+    if (rule.periodSeconds !== undefined && rule.periodSeconds > 7 * 86400)
+      bad(`rule ${rule.action}: periodSeconds exceeds the 7d period retention horizon (spend history is retained that long so successor period lengthening stays effective)`);
     if (rule.maxCallsPerPeriod !== undefined &&
         (!Number.isInteger(rule.maxCallsPerPeriod) || rule.maxCallsPerPeriod <= 0 || rule.periodSeconds === undefined))
       bad(`rule ${rule.action}: maxCallsPerPeriod needs periodSeconds and a positive integer`);
