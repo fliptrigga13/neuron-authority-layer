@@ -596,10 +596,30 @@ person-protection claim.**
 
 ```sh
 node src/cli.ts   # synthetic end-to-end demo
-npm test          # 231 tests (94 pre-autonomous + 20 Round 1 + 27 Round 2 + 17 Round 3 + 29 RA pass 1 + 24 RA pass 2 + 20 RA pass 3)
+npm test          # 240 tests (231 autonomous v2 + 9 Gemini-audit regressions)
 ```
 
-Node 22+, TypeScript via native type stripping, zero dependencies.
+Node 22.18+, TypeScript via native type stripping, zero dependencies.
+CI (`.github/workflows/ci.yml`) runs with `permissions: contents: read`,
+SHA-pinned actions, no failure-swallowing steps, and an offline socket
+block (`scripts/offline-guard.mjs`) over tests and demo.
+
+## Gemini reverse-audit points applied (v0.7.1)
+
+An external Gemini audit of its own v1 baseline kit (this repo was
+UNKNOWN to it) named CI gaps, receipt/canonicalization gaps, and
+trust-boundary gaps. Verified against this code: receipt replay
+binding (nonce/TTL windows, policy/input digests), algorithm pinning
+(Ed25519 only, no `alg` field accepted, domain-separated), caller
+identity (presenter proof), and TOCTOU snapshot/executor binding
+already held and are now regression-pinned in
+`test/gemini-audit.test.ts`. Proven gaps fixed: CI workflow added;
+canonical form now refuses non-NFC strings/keys, CR (LF only), lone
+surrogates, and non-integer numbers; JSON text intake
+(`parseStrictJson`) refuses duplicate keys including escape-equivalent
+ones. Canonical key order is UTF-16 code-unit order (JS default);
+a second-language verifier must match that, astral keys included.
+Trust boundaries and non-goals: see `THREAT_MODEL.md`.
 
 ## Assumptions inventory (each load-bearing, none discharged)
 
@@ -732,7 +752,7 @@ explicit floor value and warning ack, never automated from the host
 clock), are regression-tested not to refill caps or resurrect burned
 admin nonces under floor-bounded retention and monotonic logical
 time; the WYSIWYS rendering hard-caps at 6000 chars with the payload
-hash line always present. 231 tests pass, including
+hash line always present. 240 tests pass, including
 regressions for rounds 1-3 breaks, reverse-audit pass 1 P0/L1-L7,
 pass 2 M1-M3 plus residuals, pass 3 N1/N2, autonomous-mode
 reverse-audit pass 1/2/3, and a seeded differential fuzz (40

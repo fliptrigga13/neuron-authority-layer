@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ApprovalReceipt } from "./neuron.ts";
 import { DOMAINS, cloneKeyPair, keyMaterialProblem, signDoc, verifyDoc, type KeyPair, type Signed } from "./keys.ts";
-import { errorText, isHex64, isHex128, snapshotFreeze } from "./canonical.ts";
+import { errorText, isHex64, isHex128, parseStrictJson, snapshotFreeze } from "./canonical.ts";
 import type { AdminDoc } from "./gate.ts";
 
 /** Pluggable atomic authority store, Round 3.
@@ -304,7 +304,7 @@ export class FileAuthorityStore implements AuthorityStore {
       return {};
     }
     let parsed: unknown;
-    try { parsed = JSON.parse(raw); }
+    try { parsed = parseStrictJson(raw); }
     catch { throw new Error("FileAuthorityStore: state file is corrupt JSON (fail closed)"); }
     const env = parsed as StateEnvelope;
     if (!env || typeof env !== "object" || env.v !== 1 || typeof env.states !== "object" || env.states === null) {

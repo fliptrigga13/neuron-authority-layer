@@ -1,6 +1,13 @@
 import { generateKeyPairSync, sign, verify, createPublicKey, createPrivateKey } from "node:crypto";
 import { canonicalJson, errorText, isHex64, isHex128, snapshotFreeze, strictKeys } from "./canonical.ts";
-/** Ed25519, domain-separated. TEST KEYS ONLY in this yard build. */
+/** Ed25519, domain-separated. TEST KEYS ONLY in this yard build.
+ * Algorithm pinning (Gemini audit v2): the algorithm is NOT negotiated
+ * and NOT carried in any envelope. There is no alg field; strictKeys
+ * refuses one (alg:"none" and friends are unknown-field rejects).
+ * Every signature is Ed25519 over `${domain}\n${canonicalJson(doc)}`
+ * with a pinned per-purpose domain string below. A bare hash is never
+ * treated as authentication anywhere in this codebase. */
+export const SIGNATURE_ALG = "Ed25519" as const;
 export interface KeyPair { name: string; publicKeyHex: string; privateKeyHex: string; testOnly: true; }
 /** Snapshot-copy key material at construction so later mutation of the
  * caller's opts/key object cannot swap signing keys (RA pass1 opts probe).

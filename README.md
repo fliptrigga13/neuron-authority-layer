@@ -59,18 +59,29 @@ separate engine partitions double the budget (proven, documented).
 
 ## Run it
 
-Node 22+, zero dependencies, TypeScript via native type stripping.
+Node 22.18+, zero dependencies, TypeScript via native type stripping.
 
 ```sh
-npm test          # 231 tests
+npm test          # 240 tests
 node src/cli.ts   # synthetic end-to-end demo
 ```
 
 ## Proof state
 
-231 tests pass: 94 base checker, 64 autonomous-mode build rounds,
+240 tests pass: 94 base checker, 64 autonomous-mode build rounds,
 73 reverse-audit adversarial probes (24 breaks found and fixed across
-three audit passes). Three identical runs.
+three audit passes), plus 9 Gemini-audit regressions. Three identical
+runs, offline socket block enforced in CI
+(`.github/workflows/ci.yml`, `permissions: contents: read`, SHA-pinned
+actions, no failure-swallowing steps).
+
+External Gemini audit points (its v1 kit; this repo was UNKNOWN to it)
+verified against this code: receipt replay binding, Ed25519 algorithm
+pinning (no `alg` field accepted), presenter-proof caller identity,
+and TOCTOU snapshot/executor binding already held. Proven gaps fixed
+in v0.7.1: CI added; canonical form refuses non-NFC, CR, lone
+surrogates, non-integers; strict JSON intake refuses duplicate keys.
+Trust boundaries: `THREAT_MODEL.md`.
 That is determinism evidence on synthetic cases, not battle proof,
 not independent verification of this final build, and not a security
 guarantee. See `REVERSE-AUDIT.md` for the audit summary and

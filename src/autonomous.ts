@@ -3,7 +3,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync,
   statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
-  errorText, hashJson, isCleanString, isHex64, isHex128, parseAmount, snapshotFreeze, strictKeys,
+  errorText, hashJson, isCleanString, isHex64, isHex128, parseAmount, parseStrictJson, snapshotFreeze, strictKeys,
 } from "./canonical.ts";
 import {
   DOMAINS, cloneKeyPair, keyMaterialProblem, signDoc, signed, signedEnvelopeProblem, verifyDoc,
@@ -1175,7 +1175,7 @@ export class FileAutonomousStore implements AutonomousStateStore {
       return {};
     }
     let parsed: unknown;
-    try { parsed = JSON.parse(raw); }
+    try { parsed = parseStrictJson(raw); }
     catch { throw new AutonomousError("FileAutonomousStore: state file is corrupt JSON (fail closed)"); }
     const env = parsed as AutoStateFile;
     if (!env || typeof env !== "object" || env.v !== 1 ||

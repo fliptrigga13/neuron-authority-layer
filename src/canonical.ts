@@ -35,15 +35,37 @@ export function errorText(e: unknown): string {
     return "unknown error";
   } catch { return "unknown error"; }
 }
+/** Strict canonical string rule (Gemini audit v2): NFC only, LF only
+ * (any CR refused, caller normalizes before signing), no lone
+ * surrogates (not valid Unicode scalar text; UTF-8 encoders disagree). */
+export function canonicalStringProblem(s: string): string | null {
+  if (s.includes("\r")) return "CR refused (LF only)";
+  if (s.normalize("NFC") !== s) return "non-NFC string refused";
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      const d = s.charCodeAt(i + 1);
+      if (!(d >= 0xdc00 && d <= 0xdfff)) return "lone surrogate refused";
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) return "lone surrogate refused";
+  }
+  return null;
+}
 export function canonicalJson(value: unknown): string {
   let nodes = 0;
   const enc = (v: unknown, depth: number): string => {
     if (++nodes > MAX_NODES) throw new Error("canonicalJson: too many nodes");
     if (depth > MAX_DEPTH) throw new Error("canonicalJson: too deep");
-    if (v === null || typeof v === "boolean" || typeof v === "string") return JSON.stringify(v);
+    if (v === null || typeof v === "boolean") return JSON.stringify(v);
+    if (typeof v === "string") {
+      const p = canonicalStringProblem(v);
+      if (p) throw new Error(`canonicalJson: ${p}`);
+      return JSON.stringify(v);
+    }
     if (typeof v === "number") {
-      if (!Number.isFinite(v) || Object.is(v, -0)) throw new Error("canonicalJson: bad number");
-      if (Number.isInteger(v) && !Number.isSafeInteger(v)) throw new Error("canonicalJson: unsafe integer");
+      // Integers only: floats have no cross-language canonical form here;
+      // amounts are decimal strings, budgets milli-point integers.
+      if (!Number.isSafeInteger(v) || Object.is(v, -0)) throw new Error("canonicalJson: non-integer/unsafe number refused");
       return JSON.stringify(v);
     }
     if (Array.isArray(v)) return `[${v.map((x) => enc(x, depth + 1)).join(",")}]`;
@@ -52,6 +74,8 @@ export function canonicalJson(value: unknown): string {
       const proto = Object.getPrototypeOf(obj);
       if (proto !== Object.prototype && proto !== null) throw new Error("canonicalJson: non-plain object");
       const fields = Object.keys(obj).sort().map((k) => {
+        const kp = canonicalStringProblem(k);
+        if (kp) throw new Error(`canonicalJson: key ${kp}`);
         const d = Object.getOwnPropertyDescriptor(obj, k);
         if (!d || d.get || d.set) throw new Error("canonicalJson: accessor field");
         if (d.value === undefined) throw new Error("canonicalJson: undefined field");
@@ -133,4 +157,70 @@ export function snapshotFreeze<T>(value: T): T {
     throw new Error(`snapshot: unsupported type ${typeof v}`);
   };
   return clone(value, 0) as T;
+}
+/** Strict JSON text intake (Gemini audit v2): JSON.parse silently keeps
+ * the last duplicate key, so parser A can approve what parser B reads
+ * differently. Scan first: duplicate keys at any object level (after
+ * escape decoding, so "a" and "\u0061" collide), CR bytes, and
+ * non-NFC/lone-surrogate strings are refused before JSON.parse runs.
+ * Throws on any problem; callers fail closed. */
+export function parseStrictJson(raw: string): unknown {
+  if (typeof raw !== "string" || raw.includes("\r")) throw new Error("strictJson: CR refused (LF only)");
+  let i = 0; const n = raw.length;
+  const ws = () => { while (i < n && (raw[i] === " " || raw[i] === "\n" || raw[i] === "\t")) i++; };
+  const str = (): string => {
+    if (raw[i] !== '"') throw new Error("strictJson: expected string");
+    let j = i + 1;
+    while (j < n) {
+      const c = raw[j];
+      if (c === "\\") { j += 2; continue; }
+      if (c === '"') break;
+      if (c < " ") throw new Error("strictJson: control char in string");
+      j++;
+    }
+    if (j >= n) throw new Error("strictJson: unterminated string");
+    const token = raw.slice(i, j + 1); i = j + 1;
+    let decoded: unknown;
+    try { decoded = JSON.parse(token); } catch { throw new Error("strictJson: bad string escape"); }
+    const p = canonicalStringProblem(decoded as string);
+    if (p) throw new Error(`strictJson: ${p}`);
+    return decoded as string;
+  };
+  const value = (depth: number): void => {
+    if (depth > MAX_DEPTH) throw new Error("strictJson: too deep");
+    ws();
+    const c = raw[i];
+    if (c === "{") {
+      i++; ws(); const seen = new Set<string>();
+      if (raw[i] === "}") { i++; return; }
+      for (;;) {
+        ws(); const k = str();
+        if (seen.has(k)) throw new Error(`strictJson: duplicate key "${k}" refused`);
+        seen.add(k); ws();
+        if (raw[i] !== ":") throw new Error("strictJson: expected colon");
+        i++; value(depth + 1); ws();
+        if (raw[i] === ",") { i++; continue; }
+        if (raw[i] === "}") { i++; return; }
+        throw new Error("strictJson: expected comma or }");
+      }
+    }
+    if (c === "[") {
+      i++; ws();
+      if (raw[i] === "]") { i++; return; }
+      for (;;) {
+        value(depth + 1); ws();
+        if (raw[i] === ",") { i++; continue; }
+        if (raw[i] === "]") { i++; return; }
+        throw new Error("strictJson: expected comma or ]");
+      }
+    }
+    if (c === '"') { str(); return; }
+    const m = /^(true|false|null|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?)/.exec(raw.slice(i));
+    if (!m) throw new Error("strictJson: bad literal");
+    if (m[3] || m[4]) throw new Error("strictJson: non-integer number refused (amounts are decimal strings)");
+    i += m[0].length;
+  };
+  value(0); ws();
+  if (i !== n) throw new Error("strictJson: trailing data refused");
+  return JSON.parse(raw);
 }
