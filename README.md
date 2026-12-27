@@ -6,10 +6,14 @@ checker for AI agents, built as a proposed authority layer for
 the model proposes an action, a signed policy bounds what may run,
 and a deterministic checker verifies signed policy, capability, and approval proofs before execution.
 
-**Status, plain:** yard prototype only. No Neuron integration, no live
-chain, no money movement, no formal proof, no production or
-person-protection claim. It compiles to no Cedar, UCAN, Biscuit, or
-Solana target. "Proof-Carrying Authority Compiler" is a research name
+**Status, plain:** yard prototype only. No Neuron integration, no
+mainnet, no money movement, no formal proof, no production or
+person-protection claim. It compiles to no Cedar, UCAN, or Biscuit
+target. One live-chain surface exists: hash-and-counters anchor pins can be
+published to Solana **devnet** (test cluster, no value) via the Memo
+program; see `docs/solana-devnet-anchor.md`. No live devnet anchor
+transaction has landed yet: the ephemeral payer still needs one
+faucet funding (public RPC airdrop closed Dec 2026). "Proof-Carrying Authority Compiler" is a research name
 for the direction, not a shipped compiler.
 
 ## What it does
@@ -62,18 +66,22 @@ separate engine partitions double the budget (proven, documented).
 Node 22.18+, zero dependencies, TypeScript via native type stripping.
 
 ```sh
-npm test          # 268 tests
+npm test          # 278 tests
+node scripts/devnet-anchor.ts  # live devnet anchor demo (faucet-funded ephemeral payer)
 node src/cli.ts   # synthetic end-to-end demo
 ```
 
 ## Proof state
 
-268 tests: 94 base checker, 64 autonomous-mode build rounds,
+278 tests: 94 base checker, 10 Solana devnet anchor, 64 autonomous-mode build rounds,
 73 reverse-audit adversarial probes (24 breaks found and fixed across
 three audit passes), plus 18 Gemini-audit and 19 Gemini phone-audit /
 reverse-audit regressions. (In a tree without
-.github/workflows/ci.yml the CI byte-equality test skips: 267 pass,
-1 skipped.) Three identical
+.github/workflows/ci.yml the CI byte-equality test skips: 277 pass,
+1 skipped. The workflow file currently on GitHub diverged from
+docs/ci-workflow.yml when added via the web UI, so that one test
+fails in a fresh clone until the workflow is corrected to the docs
+copy: 277 pass, 1 fail, that test only.) Three identical
 runs, offline socket block via `scripts/offline-guard.mjs`. CI workflow
 (read-only permissions, SHA-pinned actions) is prepared and
 regression-tested; pushing it needs a GitHub token with workflow

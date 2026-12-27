@@ -1,5 +1,5 @@
 {
-  "description": "Synthetic yard prototype: signed-policy authority checker with an autonomous mode (human signs one envelope; zero per-action human inside a signed risk budget, with exact exceptions: Tier 3 always named-human, halt reset, envelope expiry renewal, widening ack, revocation/pause, clock recovery), attenuated capabilities, persistent ledger, and hash-only signed receipts. Research name 'Proof-Carrying Authority Compiler' compiles to no Cedar/UCAN/Solana target; no Neuron affiliation or integration, no live chain, no money, no production or person-protection claim.",
+  "description": "Synthetic yard prototype: signed-policy authority checker with an autonomous mode (human signs one envelope; zero per-action human inside a signed risk budget, with exact exceptions: Tier 3 always named-human, halt reset, envelope expiry renewal, widening ack, revocation/pause, clock recovery), attenuated capabilities, persistent ledger, and hash-only signed receipts. Research name 'Proof-Carrying Authority Compiler' compiles to no Cedar/UCAN/Solana target; no Neuron affiliation or integration, Solana devnet hash-and-counters anchor pin code only, no live anchor tx yet, no mainnet, no money, no production or person-protection claim.",
   "engines": {
     "node": ">=22.18"
   },
@@ -7,9 +7,10 @@
   "private": true,
   "scripts": {
     "demo": "node src/cli.ts",
-    "test": "node --test test/gate.test.ts test/policy-capability.test.ts test/receipts-verify.test.ts test/round2-regressions.test.ts test/round3-regressions.test.ts test/final-regressions.test.ts test/pass2-regressions.test.ts test/pass3-regressions.test.ts test/autonomous.test.ts test/autonomous-round2.test.ts test/autonomous-round3.test.ts test/reverse-audit-pass1.test.ts test/reverse-audit-pass2.test.ts test/reverse-audit-pass3.test.ts test/gemini-audit.test.ts test/gemini-phone-audit.test.ts"
+    "test": "node --test test/gate.test.ts test/policy-capability.test.ts test/receipts-verify.test.ts test/round2-regressions.test.ts test/round3-regressions.test.ts test/final-regressions.test.ts test/pass2-regressions.test.ts test/pass3-regressions.test.ts test/autonomous.test.ts test/autonomous-round2.test.ts test/autonomous-round3.test.ts test/reverse-audit-pass1.test.ts test/reverse-audit-pass2.test.ts test/reverse-audit-pass3.test.ts test/gemini-audit.test.ts test/gemini-phone-audit.test.ts test/solana-anchor.test.ts",
+    "devnet-anchor": "node scripts/devnet-anchor.ts"
   },
   "type": "module",
-  "version": "0.7.7-autonomous-yard",
+  "version": "0.8.0-devnet-yard",
   "license": "MIT"
 }

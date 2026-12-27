@@ -14,3 +14,5 @@ export * from "./verify.ts";
 export * from "./plugin.ts";
 export * from "./decision.ts";
 export * from "./autonomous.ts";
+
+export * from "./solana-anchor.ts";

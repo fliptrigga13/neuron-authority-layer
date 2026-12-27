@@ -1,2 +1,4 @@
 node_modules/
 *.log
+.devnet-payer.json
+.devnet-anchor-proof.json
