@@ -1,13 +1,12 @@
-# Copy this file to .github/workflows/ci.yml to enable CI.
-# It lives in docs/ because the token used to push this repo lacks
-# the `workflow` scope required to create workflow files.
 name: ci
 on:
   push:
-    branches: [main]
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -31,3 +30,10 @@ jobs:
         run: node --test test/*.test.mjs
       - name: demo smoke
         run: node examples/demo.mjs
+      - name: tracked-file guard (no secrets/state in git)
+        run: |
+          set -eu
+          if git ls-files | grep -E '(^|/)(\.env|.*\.(pem|key|p12|pfx|sqlite3?|db))$|node_modules/' ; then
+            echo 'tracked secret/state file found' >&2
+            exit 1
+          fi
