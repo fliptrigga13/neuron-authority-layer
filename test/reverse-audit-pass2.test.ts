@@ -4,6 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { mintCapability, type CapabilityDoc } from "../src/capability.ts";
 import { ApprovalGate, presenterProofFor, type Proposal } from "../src/gate.ts";
 import { DOMAINS, signed } from "../src/keys.ts";
@@ -689,7 +690,7 @@ if (mode === "revoke") {
 /* ---------- claims audit ---------- */
 
 test("RA2 claims: README/package/demo state zero-human exceptions and current counts, no stronger claim", () => {
-  const root = new URL("..", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("..", import.meta.url));
   const readme = readFileSync(join(root, "README.md"), "utf8");
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const cli = readFileSync(join(root, "src/cli.ts"), "utf8");
