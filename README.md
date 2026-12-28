@@ -26,6 +26,18 @@ Next real step: one live pilot with a runtime partner. Written terms first. Then
 
 Full detail, threat model, and audit history sit below this section, unchanged.
 
+## Stranger testers wanted: stranger proof is zero as of 2026-12-28
+
+Stranger proof for this repo is zero as of 2026-12-28. The 296/296 result in each of three maintainer runs on Dec 27-28, at frozen baseline `028d1286b255df5c5b8822731d2ced1fc6b6cf8d`, is maintainer proof, not stranger proof. A stranger run is missing evidence, not a finished safety claim.
+
+Known limits, plain, before you run anything: this is a synthetic yard prototype, not a live deployment. The repo name is not a claim of Neuron affiliation or integration. There is no mainnet, no money movement, no production safety claim, and no claim to protect people. Tier 2 actions, including `external_send`, `data_release`, and `permission_change`, can auto-allow inside pre-signed envelope limits without fresh named human approval for each action. Complete mediation, key custody, and registry honesty are host duties this prototype does not enforce: if the host bypasses the prototype, it cannot see or stop the action; if signing keys are compromised, an envelope can look authorized when it is not; if the registry is dishonest, records and checks relying on it can be false. In the prototype policy path, Tier 3 irreversible or person-affecting actions have no auto-allow path and are designed to require named human approval bound to the exact payload. That is not a deployment guarantee.
+
+To test: you need Git, Node 24 or newer, and network access to clone. A GitHub account is needed only if you report. Inspect the code before running it, use a disposable clone, and keep wallet keys and secrets out of the environment. The default tester pack run itself is offline, with no package install, wallet, or keys. Run `node scripts/tester-pack.ts` from the cloned repo root.
+
+Maintainer result for the default pack is 3 PASS, 0 FAIL, 2 SKIP: the full test suite and the optional read-only devnet verify are not run by default. SKIPs are not passes, and your result may differ by environment. Report your first run in [issue #1](https://github.com/fliptrigga13/neuron-authority-layer/issues/1) before changing setup to chase the maintainer result; note retries separately. Include the summary block exactly as printed after redacting secrets and private local paths, the cloned commit, your operating system, your Node version, elapsed time, whether you had prior involvement with this project, and the first step that confused you or "none." If no summary prints, report the last output, exit status if any, and where it stopped. A FAIL or blocked run reported plain helps as much as a pass. Do not round a SKIP up to a PASS.
+
+Full guide: [`docs/EXTERNAL-TESTER.md`](docs/EXTERNAL-TESTER.md). **Do not run the maintainer devnet write-path demo; it is not part of the tester journey.**
+
 ---
 
 # Neuron Authority Layer (unofficial yard prototype)
