@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { canonicalJson, deepFreeze, parseStrictJson } from "../src/canonical.ts";
 import { generateTestKey } from "../src/keys.ts";
 import { FileAuthorityStore, policyStateShapeProblem } from "../src/store.ts";
@@ -288,7 +288,7 @@ test("phone-audit offline-guard: Socket/tls/dgram/http2/dns.promises/WebSocket/c
   `;
   const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
     encoding: "utf8",
-    env: { ...process.env, NODE_OPTIONS: `--import ${guard}` },
+    env: { ...process.env, NODE_OPTIONS: `--import ${pathToFileURL(guard).href}` },
   });
   assert.equal(run.status, 0, run.stderr);
   for (const name of ["net.connect", "net.Socket.connect", "tls.connect",

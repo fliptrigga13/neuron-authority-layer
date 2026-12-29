@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { mintCapability, type CapabilityDoc } from "../src/capability.ts";
 import { type Proposal } from "../src/gate.ts";
 import {
@@ -722,7 +722,7 @@ test("pruning: window arrays and spend events bounded by 7d retention horizon (p
 /* ---------- 7. Demo ---------- */
 
 test("cli demo: autonomous mode end to end, exit 0", () => {
-  const root = new URL("..", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("..", import.meta.url));
   const run = spawnSync(process.execPath, ["src/cli.ts"], { cwd: root, encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   for (const needle of ["autonomous: human signs once", "dry-run simulate",
