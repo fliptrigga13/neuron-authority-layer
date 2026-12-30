@@ -9,12 +9,12 @@ Synthetic yard prototype. No Neuron affiliation/integration, no
 mainnet, no money, no production or person-protection claim.
 Devnet is a test cluster, data can reset, no economic security.
 Gemini audit zero proven breaks was v0.7.7 code reading + probes,
-not a professional security audit. GitHub Actions billing-locked,
-$0 owed, local proof only.
+not a professional security audit. GitHub Actions ran green on main on
+2026-12-28; CI is a check, not a security audit.
 
 ## Prerequisites
 
-- Node 22.18 or newer, 23.6 or newer, or 24+ (`node --version`).
+- Node 22.18+ within the 22 line, or 23.6+ (`node --version`).
   Node 23.0 to 23.5 cannot start the pack. Much older Node (before
   native TypeScript support) fails with a raw loader error before
   the pack can print its plain message. Either way that is a
@@ -47,7 +47,7 @@ processes, not a sandbox). Expected shape:
 ```text
 --- tester-pack summary (paste this block back) ---
 os: <your os> <arch>
-node: v22.x or newer
+node: <your version, 22.18+ within 22, or 23.6+>
 commit: <short hash>
 PASS node-version — ...
 PASS synthetic-demo — 5 expected lines asserted, exit 0, offline guard on
@@ -59,7 +59,8 @@ fence: Synthetic yard prototype. No Neuron affiliation/integration, no
 mainnet, no money, no production or person-protection claim. Devnet is a
 test cluster, data can reset, no economic security. Gemini audit zero
 proven breaks was v0.7.7 code reading + probes, not a professional
-security audit. GitHub Actions billing-locked, $0 owed, local proof only.
+security audit. GitHub Actions ran green on main on 2026-12-28; CI
+is a check, not a security audit.
 --- end summary ---
 ```
 

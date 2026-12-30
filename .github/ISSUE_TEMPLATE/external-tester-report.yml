@@ -14,10 +14,9 @@ body:
         Fence: Synthetic yard prototype. No Neuron
         affiliation/integration, no mainnet, no money, no
         production or person-protection claim. Devnet is a test
-        cluster, data can reset, no economic security. Gemini audit
-        zero proven breaks was v0.7.7 code reading + probes, not a
-        professional security audit. GitHub Actions
-        billing-locked, $0 owed, local proof only.
+        cluster, data can reset, no economic security. No
+        professional security audit claim. GitHub Actions ran green on
+        main on 2026-12-28; CI is a check, not a security audit.
   - type: textarea
     id: summary
     attributes:
@@ -35,6 +34,41 @@ body:
         - --full
         - --devnet
         - --full --devnet
+    validations:
+      required: true
+  - type: dropdown
+    id: prior-involvement
+    attributes:
+      label: Prior involvement with this project
+      description: Honest answer helps separate stranger proof from author echo.
+      options:
+        - none, first time seeing it
+        - read about it before, never contributed
+        - contributed or tested before
+        - know the maintainer personally
+    validations:
+      required: true
+  - type: input
+    id: elapsed
+    attributes:
+      label: Elapsed time, clone to summary (plain words, example 6 minutes)
+    validations:
+      required: true
+  - type: textarea
+    id: first-confusion
+    attributes:
+      label: First step that confused you, or write none
+    validations:
+      required: true
+  - type: dropdown
+    id: consent-to-quote
+    attributes:
+      label: Consent to quote this report anonymously
+      description: Default is no. Changing it is your choice only.
+      options:
+        - NO_DO_NOT_QUOTE
+        - YES_ANONYMOUS
+      default: 0
     validations:
       required: true
   - type: textarea

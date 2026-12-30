@@ -11,9 +11,9 @@ test("tester-pack node gate: 22.18 floor, newer majors pass", () => {
   assert.equal(nodeGate("v22.18.0"), null);
   assert.equal(nodeGate("v22.19.1"), null);
   assert.equal(nodeGate("v24.22.1"), null);
-  assert.match(nodeGate("v22.17.9")!, /too old/);
-  assert.match(nodeGate("v20.11.0")!, /22\.18 or newer/);
-  assert.match(nodeGate("v23.2.0")!, /too old/);
+  assert.match(nodeGate("v22.17.9")!, /cannot start this pack/);
+  assert.match(nodeGate("v20.11.0")!, /22\.18\+ within the 22 line, or 23\.6\+/);
+  assert.match(nodeGate("v23.2.0")!, /cannot start this pack/);
   assert.equal(nodeGate("v23.6.0"), null);
   assert.match(nodeGate("garbage")!, /cannot read/);
 });

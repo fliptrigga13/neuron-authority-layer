@@ -4,6 +4,16 @@ Plain version. Thirty seconds.
 
 An AI agent wants to act. This layer checks first. A human signs the policy and the budget once. Inside that budget, the machine runs alone. Outside it, the action stops and waits for a named human to approve the exact action. Every verdict leaves a signed receipt that anyone can check later.
 
+Limit, plain, first screen: Tier 2 actions, including
+`external_send`, `data_release`, and `permission_change`, and
+amount-above-ask-first-bound cases, can auto-allow inside the
+pre-signed envelope limits without fresh named human approval for
+each action. Tier 3 irreversible or
+person-affecting actions have no auto-allow path in this prototype.
+Synthetic yard prototype only. No Neuron affiliation or integration,
+no mainnet, no money movement, no production or person-protection
+claim.
+
 What is proven today, in the yard only:
 
 1. 296 tests pass, three identical runs, clean clone checked.
@@ -13,14 +23,15 @@ What is proven today, in the yard only:
 
 What is not proven, said plain:
 
-No Neuron integration yet. No mainnet. No money movement. No production claim. No person protection claim. GitHub Actions has not run green. The account billing lock blocks it, zero dollars owed, support ticket open. Local proof only until that clears.
+No Neuron integration yet. No mainnet. No money movement. No production claim. No person protection claim. GitHub Actions ran green on main on 2026-12-28; CI is a check, not a security audit.
 
 Run it:
 
-npm test
 node scripts/tester-pack.ts
-node scripts/approver-demo.ts
-node src/cli.ts
+
+That one command is the stranger tester pack, offline by default.
+Full guide: docs/EXTERNAL-TESTER.md. Other commands sit in the Run
+it section below.
 
 Next real step: one live pilot with a runtime partner. Written terms first. Then plugin hooks, receipt posting, allowance read access, approver channel, testnet endpoint.
 
@@ -32,7 +43,9 @@ Stranger proof for this repo is zero as of 2026-12-28. The 296/296 result in eac
 
 Known limits, plain, before you run anything: this is a synthetic yard prototype, not a live deployment. The repo name is not a claim of Neuron affiliation or integration. There is no mainnet, no money movement, no production safety claim, and no claim to protect people. Tier 2 actions, including `external_send`, `data_release`, and `permission_change`, can auto-allow inside pre-signed envelope limits without fresh named human approval for each action. Complete mediation, key custody, and registry honesty are host duties this prototype does not enforce: if the host bypasses the prototype, it cannot see or stop the action; if signing keys are compromised, an envelope can look authorized when it is not; if the registry is dishonest, records and checks relying on it can be false. In the prototype policy path, Tier 3 irreversible or person-affecting actions have no auto-allow path and are designed to require named human approval bound to the exact payload. That is not a deployment guarantee.
 
-To test: you need Git, Node 24 or newer, and network access to clone. A GitHub account is needed only if you report. Inspect the code before running it, use a disposable clone, and keep wallet keys and secrets out of the environment. The default tester pack run itself is offline, with no package install, wallet, or keys. Run `node scripts/tester-pack.ts` from the cloned repo root.
+To test: you need Git, Node 22.18+ within the 22 line, or 23.6+
+(`node --version`), and network access to clone. Node 23.0 to 23.5
+cannot start the pack. A GitHub account is needed only if you report. Inspect the code before running it, use a disposable clone, and keep wallet keys and secrets out of the environment. The default tester pack run itself is offline, with no package install, wallet, or keys. Run `node scripts/tester-pack.ts` from the cloned repo root.
 
 Maintainer result for the default pack is 3 PASS, 0 FAIL, 2 SKIP: the full test suite and the optional read-only devnet verify are not run by default. SKIPs are not passes, and your result may differ by environment. Report your first run in [issue #1](https://github.com/fliptrigga13/neuron-authority-layer/issues/1) before changing setup to chase the maintainer result; note retries separately. Include the summary block exactly as printed after redacting secrets and private local paths, the cloned commit, your operating system, your Node version, elapsed time, whether you had prior involvement with this project, and the first step that confused you or "none." If no summary prints, report the last output, exit status if any, and where it stopped. A FAIL or blocked run reported plain helps as much as a pass. Do not round a SKIP up to a PASS.
 
@@ -121,7 +134,9 @@ See `docs/gateway-approver.md`.
 
 ## Run it
 
-Node 22.18+, zero dependencies, TypeScript via native type stripping.
+Node 22.18+ within the 22 line, or 23.6+ (`node --version`).
+Node 23.0 to 23.5 cannot start the pack. Zero dependencies,
+TypeScript via native type stripping.
 
 ```sh
 npm test          # 296 tests
@@ -142,9 +157,8 @@ external tester-pack logic tests.
 skips: 295 pass, 1 skipped.) Three identical runs, offline socket
 block via `scripts/offline-guard.mjs`. CI workflow (read-only
 permissions, SHA-pinned actions) is on GitHub as an exact copy of
-docs/ci-workflow.yml; Actions execution is currently blocked by a
-GitHub account billing lock ($0 owed, failed authorization hold,
-support ticket open), so CI has not run green on GitHub.
+docs/ci-workflow.yml; GitHub Actions ran green on main on
+2026-12-28; CI is a check, not a security audit.
 
 External Gemini audit points (its v1 kit; this repo was UNKNOWN to it)
 verified against this code: receipt replay binding, Ed25519 algorithm
