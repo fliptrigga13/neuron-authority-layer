@@ -27,16 +27,16 @@ export const DEVNET_TX =
 export const DEVNET_SLOT = 537593717;
 export const DEVNET_PAYER = "HqH9P6oM6Xwc2oXCZJZuy8wqBY8wPSVijaTfH7zwSzxv";
 
-/** Node >= 22.18 gate. Returns null when OK, else a plain fix line. */
+/** Node 22.18+ within 22, or 23.6+ gate. Returns null when OK, else a plain fix line. */
 export function nodeGate(version: string): string | null {
   const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
-  if (!m) return `cannot read Node version "${version}"; install Node 22.18 or newer from nodejs.org`;
+  if (!m) return `cannot read Node version "${version}"; install Node 22.18+ within the 22 line, or 23.6+, from nodejs.org`;
   const [major, minor] = [Number(m[1]), Number(m[2])];
   // Type stripping unflagged: 22.18+ and 23.6+. 23.0-23.5 cannot
   // start this .ts entry even though they are "newer than 22".
   if ((major === 22 && minor >= 18) || (major === 23 && minor >= 6) ||
       major >= 24) return null;
-  return `Node ${version} is too old; this pack needs Node 22.18 or newer (nodejs.org), then re-run`;
+  return `Node ${version} cannot start this pack; needs Node 22.18+ within the 22 line, or 23.6+ (nodejs.org), then re-run`;
 }
 
 /** Needles missing from output. Every PASS is tied to these strings. */
@@ -207,7 +207,7 @@ async function main(): Promise<void> {
   const gate = nodeGate(process.version);
   results.push(gate
     ? { name: "node-version", status: "FAIL", detail: gate }
-    : { name: "node-version", status: "PASS", detail: `${process.version} >= 22.18` });
+    : { name: "node-version", status: "PASS", detail: `${process.version} meets 22.18+ within 22, or 23.6+ rule` });
   if (!gate) {
     results.push(asserted("synthetic-demo", ["src/cli.ts"], [
       "-> ALLOW tier=0",
@@ -260,7 +260,8 @@ async function main(): Promise<void> {
   console.log("mainnet, no money, no production or person-protection claim. Devnet is a");
   console.log("test cluster, data can reset, no economic security. Gemini audit zero");
   console.log("proven breaks was v0.7.7 code reading + probes, not a professional");
-  console.log("security audit. GitHub Actions billing-locked, $0 owed, local proof only.");
+  console.log("security audit. GitHub Actions ran green on main on 2026-12-28; CI");
+  console.log("is a check, not a security audit.");
   console.log("--- end summary ---");
   process.exit(s.exitCode);
 }

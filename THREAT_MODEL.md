@@ -9,9 +9,11 @@ the fence ends. Nothing here is a production or person-protection claim.
   presenter proof: an Ed25519 signature by the policy-registered agent
   key over the exact action hash, policy hash, a single-use nonce, and
   an issued/expiry window (`presenterProofFor`, domain
-  `neuron-authority/presenter-proof/v3`). Replay burns the nonce.
+  `neuron-authority/presenter-proof/v3`). Replay burns the nonce. In
+  session-key mode the gate mints the proof from a gate-held session
+  key; it then shows gate session, not agent possession.
 - Capability chains are holder-bound the same way; delegation only
-  narrows. A stolen capability without the holder key cannot present.
+  narrows. A stolen capability without the holder key cannot present (outside session-key mode; in session mode the gate mints the proof for the session agent).
 - What this does NOT prove: that the key holder is a particular human
   or process. Key-to-identity binding is an enrollment duty of the
   host, undischarged in this yard build.
@@ -55,15 +57,19 @@ the fence ends. Nothing here is a production or person-protection claim.
 ## Receipts and replay
 
 - Approval receipts are hash-only and Ed25519-signed by the checker key
-  (domain `neuron-authority/approval-receipt/v3`); verifiers pin the
-  checker public key out-of-band. Unsigned marks are rejected by
-  default (`unsigned-test`) or always (`unsigned-halt`).
+  (domain `neuron-authority/approval-receipt/v3`), with synthetic
+  unsigned exceptions: non-allow receipts rate-limited per logical hour,
+  checker-invalid verdicts synthetic unsigned with nothing committed,
+  and internal-halt verdicts synthetic unsigned when the store does not
+  recover. Verifiers pin the checker public key out-of-band. Unsigned
+  marks are rejected by default (`unsigned-test`) or always
+  (`unsigned-halt`).
 - Replay binding: receipt binds payloadHash, argsHash, policyHash,
   presentationHash (capability chain + approval token + certificate +
   evidence + presenter proof, nulls for absent), approval/cert/
   presenter nonce burn commitments, callHash, prevReceiptHash, and
   started/completed timestamps. Approval tokens and presenter proofs
-  carry nonce + issuedAt + expiresAt windows; nonces burn on allow.
+  carry nonce + issuedAt + expiresAt windows; presenter, certificate, and call nonces burn on allow; approval nonce burns at Tier 2/3 in the gate and at any tier through autonomous mode.
 - Canonical form: sorted keys, NFC-only strings and keys, LF only
   (CR refused), no lone surrogates, integers only (amounts are decimal
   strings). JSON text intake (`parseStrictJson`) refuses duplicate
@@ -76,5 +82,5 @@ the fence ends. Nothing here is a production or person-protection claim.
 
 No Neuron integration or affiliation, no live chain, no money movement,
 no formal proof, no production identity, no person-protection claim.
-Tier 3 irreversible/person actions always need a named human bound
+Tier 3 irreversible-on-person actions always need a named human bound
 approval; there is no autonomous path at any budget.

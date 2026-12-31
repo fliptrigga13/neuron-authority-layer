@@ -4,8 +4,8 @@ Synthetic yard prototype. No Neuron affiliation/integration, no
 mainnet, no money, no production or person-protection claim.
 Devnet is a test cluster, data can reset, no economic security.
 Gemini audit zero proven breaks was v0.7.7 code reading + probes,
-not a professional security audit. GitHub Actions billing-locked,
-$0 owed, local proof only.
+not a professional security audit. GitHub Actions ran green on main on
+2026-12-28; CI is a check, not a security audit.
 
 Paste only the summary block. No home paths, usernames, environment
 dump, full scrollback, key files, or zips.
@@ -25,6 +25,16 @@ tester-pack: ? PASS, ? FAIL, ? SKIP
 ```
 
 Command run (tick one): default / --full / --devnet / both
+
+Prior involvement: none / read before / contributed or tested
+before / know the maintainer personally
+
+Elapsed time, clone to summary:
+
+First step that confused you, or none:
+
+Consent to quote anonymously: NO_DO_NOT_QUOTE (default) /
+YES_ANONYMOUS
 
 Anything surprising, in one or two plain lines:
 

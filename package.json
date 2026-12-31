@@ -1,7 +1,7 @@
 {
   "description": "Synthetic yard prototype: signed-policy authority checker with an autonomous mode (human signs one envelope; zero per-action human inside a signed risk budget, with exact exceptions: Tier 3 always named-human, halt reset, envelope expiry renewal, widening ack, revocation/pause, clock recovery), attenuated capabilities, persistent ledger, and hash-only signed receipts. Research name 'Proof-Carrying Authority Compiler' compiles to no Cedar/UCAN/Solana target; no Neuron affiliation or integration, Solana devnet hash-and-counters anchor pin, one synthetic demo anchor finalized on devnet, gateway approver queue with signed deny/fetch-auth and localhost HTTP adapter, no mainnet, no money, no production or person-protection claim.",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.18.0 <23.0.0 || >=23.6.0"
   },
   "name": "neuron-authority-checker-yard",
   "private": true,
