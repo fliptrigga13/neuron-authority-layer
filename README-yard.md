@@ -36,7 +36,7 @@ gate allowed — and complete mediation is assumed, not proven (below).
   policy naming approvers, registered agent session keys, evidence
   issuers, a checker key, rules, forbids, a tool registry, and an
   optional mint label/decimals registry (WYSIWYS human units). Effect
-  classification is derived from the registry, never the caller label.
+  classification is derived from the signed registry (autonomous mode unions registry and rule effects); a caller irreversible-on-person label can only raise an action to Tier 3, never lower it.
   Policy widening (including effect-set removal and mint label/decimals
   changes) needs an issuer-signed acknowledgement naming the exact
   widening list. The issuer signing its own widening ack prevents
@@ -96,11 +96,15 @@ gate allowed — and complete mediation is assumed, not proven (below).
 - **Presenter-bound attenuated capability.** Capabilities only narrow.
   The leaf holder must be the presenting agent, proven by a presenter
   proof signed by the registered agent session key over action hash,
-  callId, capability chain hash, policy hash, nonce, and expiry.
-- **Tier routing.** Tier 0 read, Tier 1 bounded auto-allow (money can
-  move at Tier 1 without a human; caps are the only fence — say this in
-  every buyer conversation), Tier 2 named-human bound approval +
-  certificate, Tier 3 irreversible/person-affecting routing (exact-tier
+  callId, capability chain hash, policy hash, nonce, and expiry. In
+  session-key mode the gate mints the proof from a gate-held session
+  key; it then shows gate session, not agent possession.
+- **Tier routing.** Tier 0 read, Tier 1 bounded auto-allow (Tier 1 can
+  move money without a human per action inside signed policy,
+  capability, presenter proof, allowlists, and caps), Tier 2
+  named-human bound approval + certificate, or autonomous auto-allow at
+  envelope ceiling 2 on the README first-screen routes, Tier 3
+  irreversible-on-person routing (exact-tier
   fresh named approval + required signed evidence), Tier 4 halt on
   unknown. Tier 3 routing is a mechanism inside this harness; it is not
   a real-world person-protection or Article-Zero-compliance claim.
@@ -306,9 +310,9 @@ target; decision time is floored by the recovery floor.
 Plain story first. A human signs **once**: one issuer-signed envelope that
 says which agent, which actions, how much total risk budget, how fast it
 refills, what anomaly patterns halt it, and when it expires. After that
-one signature, actions inside the budget run with **zero human per
-action**. Nobody clicks approve for each call. The exceptions are
-exact, and each one is a human touch by design: Tier 3 always needs a
+one signature, actions inside the budget run with **no human per
+action**. Nobody clicks approve for each call. Exceptions include
+missing grant, missing evidence, capability-cover, or ceiling failures on the Tier 2 route, which escalate to a human (invalid capability or evidence material refuses or halts outright), and the escalating exceptions are human touches by design: Tier 3 always needs a
 named human; anything above the signed ceiling, outside the envelope
 action set, over the per-action debit cap, or past budget exhaustion
 escalates to a named human; a velocity/churn/spike anomaly halt needs
@@ -326,16 +330,21 @@ the system escalates instead of allowing.
 
 What auto can do, inside that signed budget: Tier 0 reads, Tier 1 bounded
 actions (small payments/writes inside the signed policy caps and an
-attenuated capability), and Tier 2 actions (data release, external send,
-payments above the ask-first bound) **only** when the envelope ceiling is
-2, the capability leaf also grants Tier 2 and covers the exact
-action/recipient/amount, combined period/global/call caps still hold,
-and — for amounts above the policy ask-first bound — the envelope
-carries the explicit signed `askFirstAutoGranted` grant. Without that
+attenuated capability), and gate-escalation Tier 2 actions (data release,
+external send, payments above the ask-first bound) **only** when the
+envelope ceiling is 2, the capability leaf also grants Tier 2 and covers
+the exact action/recipient/amount, combined period/global/call caps
+still hold, and — for amounts above the policy ask-first bound — the
+envelope carries the explicit signed `askFirstAutoGranted` grant. The
+novel-half route is different: classifier Tier 2 for envelope ceiling
+and debit, gate Tier 1 for authority — rule auto-ceiling 1, covering
+capability leaf ceiling 1 or 2, presenter proof, allowlists, and gate
+caps; the signed per-action maximum, Tier 2 evidence, and combined caps
+do not apply to it. Without that
 grant, ask-first state blocks the Tier 2 override and a named human is
 required. The same fence blocks the override when the escalation is
 caused by allowance state (exhausted period/global/call allowance, a
-policy rule that says never-auto, capability not covering, missing
+a non-intrinsic policy rule that says never-auto (intrinsic Tier 2 rules carry auto-ceiling 0 by construction and are the exception), capability not covering, missing
 evidence): autonomous mode may only replace a missing per-action human
 token/certificate, nothing else the human signed into the policy.
 
@@ -351,8 +360,9 @@ never ignored.
 Layering, stated plain: autonomous mode sits **on top of**
 `ApprovalGate`; every gateway call still runs `gate.evaluate` (registry
 effects, forbids, caps, capability chain, presenter proof, evidence).
-The one outcome autonomous mode changes is the Tier 2 missing-human
-escalation described above. A named-human Tier 2/3 approval through the
+The one gate escalation autonomous mode can convert to an allow is the
+Tier 2 missing-human escalation; it can also refuse or escalate gate
+allows on envelope, halt, ceiling, and budget fences. A named-human Tier 2/3 approval through the
 gateway still works and debits no auto budget.
 
 Mechanisms, each regression-tested in `test/autonomous.test.ts` (Round 1),
