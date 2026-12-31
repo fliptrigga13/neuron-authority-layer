@@ -688,7 +688,7 @@ if (mode === "revoke") {
 
 /* ---------- claims audit ---------- */
 
-test("RA2 claims: README/package/demo state zero-human exceptions and current counts, no stronger claim", () => {
+test("RA2 claims: README/package/demo state no-human exceptions and current counts, no stronger claim", () => {
   const root = new URL("..", import.meta.url).pathname;
   const readme = readFileSync(join(root, "README.md"), "utf8");
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -697,7 +697,7 @@ test("RA2 claims: README/package/demo state zero-human exceptions and current co
   for (const phrase of ["Tier 3", "halt reset", "widening ack", "revocation",
     "expiry", "clock recovery", "capability"])
     assert.ok(readme.toLowerCase().includes(phrase.toLowerCase()), phrase);
-  assert.match(readme, /zero human per\s+action/i);
+  assert.match(readme, /no human per action inside the signed envelope/i);
   assert.match(readme, /exception/i);
   assert.doesNotMatch(readme, /independently recomputes/);
   assert.doesNotMatch(pkg.description, /zero per-action human(?!.*Tier 3)/s);
